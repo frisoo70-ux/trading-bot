@@ -96,9 +96,19 @@ class RangeManipulationPaper:
             return
         if s["last_evaluated_candle_by_symbol"].get(symbol)==key:return
         s["last_evaluated_candle_by_symbol"][symbol]=key
-        rows=df.tail(26).copy()
-        if len(rows)<26:return
-        base=rows.iloc[-26:-6]; recent=rows.iloc[-6:-1]; last=rows.iloc[-1]
+        # Adapt consolidation lookback inversely to relative short-term volatility.
+        tr=(df["high"]-df["low"]).abs()
+        prev_close=df["close"].shift(1)
+        tr=pd.concat([tr,(df["high"]-prev_close).abs(),(df["low"]-prev_close).abs()],axis=1).max(axis=1)
+        atr_pct=(tr/df["close"].replace(0,float("nan"))).replace([float("inf"),-float("inf")],float("nan")).dropna()
+        short_vol=n(atr_pct.tail(5).median(),0.0)
+        baseline_vol=n(atr_pct.tail(30).median(),short_vol)
+        vol_ratio=short_vol/max(baseline_vol,1e-12)
+        adaptive_len=max(ADAPTIVE_RANGE_MIN,min(ADAPTIVE_RANGE_MAX,len(df)-6,int(round(ADAPTIVE_RANGE_REFERENCE/max(vol_ratio,0.5)))))
+        needed=adaptive_len+6
+        if len(df)<needed:return
+        rows=df.tail(needed).copy()
+        base=rows.iloc[:adaptive_len]; recent=rows.iloc[-6:-1]; last=rows.iloc[-1]
         hi=n(base.high.max()); lo=n(base.low.min()); width=(hi-lo)/max((hi+lo)/2,1e-12)
         diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio}}
         closes_base=[n(x) for x in base.close.tolist()]; highs_base=[n(x) for x in base.high.tolist()]; lows_base=[n(x) for x in base.low.tolist()]
