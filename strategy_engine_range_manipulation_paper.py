@@ -5,7 +5,10 @@ from pathlib import Path
 from datetime import datetime
 import pandas as pd
 
-VERSION="range_manipulation_v2_adaptive"\nADAPTIVE_RANGE_MIN=12\nADAPTIVE_RANGE_MAX=36\nADAPTIVE_RANGE_REFERENCE=24
+VERSION="range_manipulation_v2_adaptive"
+ADAPTIVE_RANGE_MIN=12
+ADAPTIVE_RANGE_MAX=36
+ADAPTIVE_RANGE_REFERENCE=24
 def n(x,d=0.0):
     try: v=float(x); return v if math.isfinite(v) else d
     except Exception: return d
