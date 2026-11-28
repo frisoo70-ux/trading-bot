@@ -5,7 +5,7 @@ from pathlib import Path
 from datetime import datetime
 import pandas as pd
 
-VERSION="range_manipulation_v1"
+VERSION="range_manipulation_v2_adaptive"\nADAPTIVE_RANGE_MIN=12\nADAPTIVE_RANGE_MAX=36\nADAPTIVE_RANGE_REFERENCE=24
 def n(x,d=0.0):
     try: v=float(x); return v if math.isfinite(v) else d
     except Exception: return d
@@ -82,7 +82,7 @@ class RangeManipulationPaper:
         if len(history)>2000:
             s["range_history"]=history[-2000:]
     def process_symbol(self,symbol,df,current_price,ct,execution):
-        if df is None or len(df)<25 or not all(c in df.columns for c in ("time","open","high","low","close","volume")):return
+        if df is None or len(df)<18 or not all(c in df.columns for c in ("time","open","high","low","close","volume")):return
         s=self.load(); symbol=str(symbol); price=n(current_price)
         last=df.iloc[-1]; closed_price=n(last.get("close"),price); key=str(last.get("time",ct))
         pos=next((p for p in s["positions"] if p["symbol"]==symbol),None)
@@ -100,7 +100,7 @@ class RangeManipulationPaper:
         if len(rows)<26:return
         base=rows.iloc[-26:-6]; recent=rows.iloc[-6:-1]; last=rows.iloc[-1]
         hi=n(base.high.max()); lo=n(base.low.min()); width=(hi-lo)/max((hi+lo)/2,1e-12)
-        diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[]}
+        diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio}}
         closes_base=[n(x) for x in base.close.tolist()]; highs_base=[n(x) for x in base.high.tolist()]; lows_base=[n(x) for x in base.low.tolist()]
         span=max(hi-lo,1e-12); xvals=list(range(len(closes_base))); xmean=sum(xvals)/len(xvals); ymean=sum(closes_base)/len(closes_base)
         denom=sum((x-xmean)**2 for x in xvals) or 1.0
