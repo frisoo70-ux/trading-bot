@@ -1,0 +1,17 @@
+name: Range Manipulation Historical Replay
+on:
+  workflow_dispatch:
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Replay SOL window
+        run: python scripts/range_manipulation_replay.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: range-manipulation-replay
+          path: range_manip_replay.json
