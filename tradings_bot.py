@@ -2801,7 +2801,7 @@ function rangeDrawOverlay(){
    if(matching.length)x=matching[matching.length-1].right;
   }
   if(x==null)return;
-  els.push('<circle cx="'+x+'" cy="'+y+'" r="5" fill="#f59e0b" stroke="#fef3c7" stroke-width="1.5"><title>POC '+String(p.price)+'</title></circle>');
+  els.push('<line x1="'+Math.max(0,x-18)+'" y1="'+y+'" x2="'+Math.min(w,x+18)+'" y2="'+y+'" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 2"/><circle cx="'+x+'" cy="'+y+'" r="7" fill="#f59e0b" stroke="#fef3c7" stroke-width="2"><title>POC '+String(p.price)+'</title></circle>');
  });
  (rangeOverlayState.exits||[]).forEach(p=>{
   const x=xAt(p.time),y=yAt(p.price);if(x==null||y==null)return;
@@ -3053,7 +3053,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 # Utiliser l'heure de la dernière bougie réellement présente dans le graphique.
                 # Ajouter interval_ms plaçait parfois le marqueur hors de la zone visible.
                 diag_time = chart_time_ms(diag_window[-1].get("time"))
-            if diag_poc is not None and diag_time is not None and diagnostics.get("status") not in ("NO_SETUP",):
+            if diag_poc is not None and diag_time is not None:
                 try:
                     pocs.append({"time": diag_time // 1000, "price": float(diag_poc), "kind": "DETECTED_RANGE"})
                 except (TypeError, ValueError):
