@@ -1,5 +1,9 @@
 name: Range Manipulation Historical Replay
 on:
+  push:
+    paths:
+      - scripts/range_manipulation_replay.py
+      - .github/workflows/range-manipulation-replay.yml
   workflow_dispatch:
 jobs:
   replay:
