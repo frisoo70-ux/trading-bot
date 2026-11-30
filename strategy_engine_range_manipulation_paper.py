@@ -61,26 +61,41 @@ class RangeManipulationPaper:
             return
         history=s.setdefault("range_history",[])
         active=s.setdefault("active_range_by_symbol",{})
+        # Consolidate nearby, overlapping accumulation windows for chart history only.
         current_id=active.get(symbol)
         current=next((x for x in history if x.get("id")==current_id),None) if current_id else None
-        if current:
-            previous_eval=int(n(current.get("last_seen_eval")))
-            previous_high=n(current.get("high")); previous_low=n(current.get("low"))
+        candidates=[x for x in history if x.get("symbol")==symbol and x.get("status")=="ACTIVE"]
+        if current and current not in candidates:
+            candidates.append(current)
+        chosen=None
+        for item in candidates:
+            previous_eval=int(n(item.get("last_seen_eval")))
+            previous_high=n(item.get("high")); previous_low=n(item.get("low"))
             overlap=max(0.0,min(previous_high,hi)-max(previous_low,lo))
             denominator=max(1e-12,min(previous_high-previous_low,hi-lo))
             overlap_ratio=overlap/denominator
-            if eval_ms-previous_eval<=600000 and eval_ms>=previous_eval and overlap_ratio>=0.55:
-                current["high"]=max(previous_high,hi)
-                current["low"]=min(previous_low,lo)
-                current["end"]=max(int(current.get("end",end_ms)),end_ms)
-                current["last_seen_eval"]=eval_ms
-                current["samples"]=int(current.get("samples",1))+1
-                return
+            gap=eval_ms-previous_eval
+            # 30-minute temporal proximity + 35% overlap avoids merging unrelated zones.
+            if 0<=gap<=1800000 and overlap_ratio>=0.35:
+                chosen=item
+                break
+        if chosen:
+            chosen["high"]=max(n(chosen.get("high")),hi)
+            chosen["low"]=min(n(chosen.get("low")),lo)
+            chosen["start"]=min(int(chosen.get("start",start_ms)),start_ms)
+            chosen["end"]=max(int(chosen.get("end",end_ms)),end_ms)
+            chosen["last_seen_eval"]=eval_ms
+            chosen["samples"]=int(chosen.get("samples",1))+1
+            chosen["merge_count"]=int(chosen.get("merge_count",0))+1
+            chosen["status"]="ACTIVE"
+            active[symbol]=chosen.get("id")
+            return
+        if current:
             current["status"]="CLOSED"
         range_id=f"{symbol}:{start_ms}:{eval_ms}"
         history.append({"id":range_id,"symbol":symbol,"start":start_ms,"end":end_ms,
                         "high":float(hi),"low":float(lo),"last_seen_eval":eval_ms,
-                        "samples":1,"status":"ACTIVE","validated":True})
+                        "samples":1,"merge_count":0,"status":"ACTIVE","validated":True})
         active[symbol]=range_id
         if len(history)>2000:
             s["range_history"]=history[-2000:]
