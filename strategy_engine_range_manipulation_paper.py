@@ -183,6 +183,17 @@ class RangeManipulationPaper:
         elif stage=="POC_RETEST":diag["rejection_reasons"].append("WAITING_FOR_POST_RETEST_BULLISH_CONFIRMATION")
         diag["status"]="SETUP" if stage=="CONFIRMED" else "WAIT";s["diagnostics"][symbol]=diag
         if stage!="CONFIRMED":self.save();return
+        # A confirmed setup is executable only on the candle that actually
+        # produced the post-retest confirmation. Never reuse a stale CONFIRMED
+        # state to enter on a later candle (e.g. after a capacity/risk skip).
+        confirmation_time = setup.get("confirmation_time")
+        if str(confirmation_time) != str(key):
+            setups.pop(symbol, None)
+            diag["status"]="STALE_CONFIRMATION"
+            diag["rejection_reasons"]=["CONFIRMATION_CANDLE_NOT_CURRENT_EVALUATION"]
+            s["diagnostics"][symbol]=diag
+            self.save()
+            return
         def candle_record(row):
             return {k:(str(row[k]) if k=="time" else n(row[k])) for k in ("time","open","high","low","close","volume")}
         audit={"audit_version":2,"strategy_version":VERSION,"symbol":symbol,"evaluated_at":datetime.now().isoformat(),
