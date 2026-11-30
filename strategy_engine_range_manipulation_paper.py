@@ -156,6 +156,22 @@ class RangeManipulationPaper:
             self.close_active_range(s,symbol);s.setdefault("setup_by_symbol",{}).pop(symbol,None)
             diag["status"]="NO_SETUP";diag["rejection_reasons"]=quality_reasons;s["diagnostics"][symbol]=diag;self.save();return
         self.record_range(s,symbol,base,hi,lo,key)
+        # Promote repeatedly overlapping validated windows into a structural zone
+        # for setup detection (not just chart drawing). Require multiple samples
+        # and revalidate the consolidated envelope before using it.
+        active_id=s.setdefault("active_range_by_symbol",{}).get(symbol)
+        structural=next((x for x in s.setdefault("range_history",[])
+                        if x.get("id")==active_id and x.get("status")=="ACTIVE"),None)
+        structural_used=False
+        if structural and int(n(structural.get("samples"),1))>=2:
+            sh=n(structural.get("high"),hi); sl=n(structural.get("low"),lo)
+            sw=(sh-sl)/max((sh+sl)/2,1e-12)
+            if 0.0015<=sw<=0.05 and sh>sl:
+                hi,lo=sh,sl
+                width=sw
+                structural_used=True
+        diag["structural_range"]={"used":structural_used,"samples":int(n(structural.get("samples"),1)) if structural else 1,
+                                  "high":hi,"low":lo,"width_pct":width*100}
         bins=24;step=(hi-lo)/bins;vp=[0.0]*bins
         for _,row in base.iterrows():
             typ=(n(row.high)+n(row.low)+n(row.close))/3; ix=max(0,min(bins-1,int((typ-lo)/max(step,1e-12))))
