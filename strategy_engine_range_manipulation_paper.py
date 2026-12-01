@@ -203,7 +203,7 @@ class RangeManipulationPaper:
             elif stage=="POC_RETEST" and n(key)>n(setup.get("retest_time")) and n(last.close)>n(last.open) and n(last.close)>level:
                 setup["stage"]="CONFIRMED";setup["confirmation_time"]=key;stage="CONFIRMED"
         diag["range_window_candles"]=[{"time":str(r["time"]),"open":n(r["open"]),"high":n(r["high"]),"low":n(r["low"]),"close":n(r["close"]),"volume":n(r["volume"])} for _,r in base.iterrows()]
-        diag.update({"volume_level":level,"poc_frozen":bool(setup),"setup_stage":stage,
+        diag.update({"volume_level":level,"poc_frozen":bool(setup),"setup_stage":stage,"sweep_time":setup.get("sweep_time") if setup else None,"above_poc_time":setup.get("above_poc_time") if setup else None,"retest_time":setup.get("retest_time") if setup else None,"confirmation_time":setup.get("confirmation_time") if setup else None,
           "low_sweep_reclaim":bool(setup),"sweep_low":setup.get("sweep_low") if setup else None,
           "poc_crossed":stage in ("ABOVE_POC","POC_RETEST","CONFIRMED"),
           "poc_retested":stage in ("POC_RETEST","CONFIRMED"),"confirmation":stage=="CONFIRMED",
