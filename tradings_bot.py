@@ -2771,7 +2771,7 @@ function renderLiveTradeV48(live){
 
 let rangeChartInstance=null,rangeCandleSeries=null,rangeChartBusy=false,rangeOverlaySvg=null;
 let rangeChartSymbol=null,rangeChartCandles=[],rangeOldestTime=null,rangeOlderLoading=false,rangeHasMore=true;
-let rangeOverlayState={ranges:[],entries:[]},rangeChartInitialized=false,rangeResizeObserver=null;
+let rangeOverlayState={ranges:[],entries:[],events:[]},rangeChartInitialized=false,rangeResizeObserver=null;
 function rangeDrawOverlay(){
  if(!rangeChartInstance||!rangeCandleSeries||!rangeOverlaySvg)return;
  const host=document.getElementById('rangeChart'),w=host.clientWidth,h=host.clientHeight;
@@ -2788,6 +2788,7 @@ function rangeDrawOverlay(){
   rangeRects.push({range:a,right:x2,top:y,bottom:y+rh});
   els.push('<rect x="'+x+'" y="'+y+'" width="'+rw+'" height="'+rh+'" rx="2" fill="rgba(34,197,94,.055)" stroke="#22c55e" stroke-width="1.5"/>');
  });
+ (rangeOverlayState.events||[]).forEach(p=>{const x=xAt(p.time),y=yAt(p.price);if(x==null||y==null)return;const color=p.color||'#a78bfa';els.push('<circle cx="'+x+'" cy="'+y+'" r="6" fill="'+color+'" stroke="#fff" stroke-width="1.3"/><text x="'+(x+8)+'" y="'+(y-8)+'" fill="'+color+'" font-size="11" font-weight="bold" stroke="#0b1220" stroke-width="3" paint-order="stroke">'+String(p.label||p.kind)+'</text>');});
  (rangeOverlayState.entries||[]).forEach(p=>{
   const x=xAt(p.time),y=yAt(p.price);
   if(x==null||y==null)return;
@@ -2826,7 +2827,7 @@ function rangeApplyPayload(d,mode){
  rangeChartCandles=mode==='older'?rangeMergeCandles(d.candles,rangeChartCandles):rangeMergeCandles(rangeChartCandles,d.candles);
  rangeOldestTime=rangeChartCandles.length?Math.floor(Number(rangeChartCandles[0].time)/1000):null;
  if(mode==='older'&&(!d.candles||d.candles.length<450))rangeHasMore=false;
- rangeOverlayState={ranges:d.ranges||[],entries:d.entries||[],pocs:d.pocs||[],exits:d.exits||[]};
+ rangeOverlayState={ranges:d.ranges||[],entries:d.entries||[],pocs:d.pocs||[],exits:d.exits||[],events:d.events||[]};
  rangeCandleSeries.setData(rangeChartCandles.map(b=>({time:Math.floor(Number(b.time)/1000),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close)})));
  if(mode==='older'&&oldRange&&rangeChartCandles.length>oldCount){
   const added=rangeChartCandles.length-oldCount;
@@ -3034,7 +3035,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 key = (start_ms, end_ms, high, low)
                 if key not in seen_ranges:
                     seen_ranges.add(key)
-                    ranges.append({"start": start_ms // 1000, "end": end_ms // 1000, "high": high, "low": low})
+                    ranges.append({"start": start_ms // 1000, "end": end_ms // 1000, "high": high, "low": low, "samples": int(item.get("samples",1))})
 
             def chart_time_ms(value):
                 try:
@@ -3107,6 +3108,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             for position in positions:
                 add_range_and_entry(position)
 
+            events = []
+            def add_event(time_value, price_value, label, color):
+                try:
+                    t=chart_time_ms(time_value); p=float(price_value)
+                    if t is not None: events.append({"time":t//1000,"price":p,"label":label,"color":color})
+                except (TypeError,ValueError): pass
+            for label,field,color in (("SWEEP","sweep_time","#ef4444"),("RECLAIM / POC","above_poc_time","#06b6d4"),("RETEST","retest_time","#f59e0b"),("CONFIRM","confirmation_time","#22c55e")):
+                add_event(diagnostics.get(field),diagnostics.get("sweep_low") if field=="sweep_time" else diagnostics.get("volume_level"),label,color)
             ranges.sort(key=lambda item: item["start"])
             entries.sort(key=lambda item: item["time"])
             pocs.sort(key=lambda item: item["time"])
