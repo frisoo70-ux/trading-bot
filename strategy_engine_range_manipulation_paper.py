@@ -5,7 +5,7 @@ from pathlib import Path
 from datetime import datetime
 import pandas as pd
 
-VERSION="range_manipulation_v2_adaptive"
+VERSION="range_manipulation_v3_structure_clusters"
 ADAPTIVE_RANGE_MIN=12
 ADAPTIVE_RANGE_MAX=36
 ADAPTIVE_RANGE_REFERENCE=24
@@ -127,31 +127,58 @@ class RangeManipulationPaper:
         if len(df)<needed:return
         rows=df.tail(needed).copy()
         base=rows.iloc[:adaptive_len]; recent=rows.iloc[-6:-1]; last=rows.iloc[-1]
-        hi=n(base.high.max()); lo=n(base.low.min()); width=(hi-lo)/max((hi+lo)/2,1e-12)
-        diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio}}
-        closes_base=[n(x) for x in base.close.tolist()]; highs_base=[n(x) for x in base.high.tolist()]; lows_base=[n(x) for x in base.low.tolist()]
-        span=max(hi-lo,1e-12); xvals=list(range(len(closes_base))); xmean=sum(xvals)/len(xvals); ymean=sum(closes_base)/len(closes_base)
-        denom=sum((x-xmean)**2 for x in xvals) or 1.0
-        slope=sum((x-xmean)*(y-ymean) for x,y in zip(xvals,closes_base))/denom
-        drift_pct_range=abs(slope*(len(closes_base)-1))/span
-        overlap_scores=[]
-        for i in range(1,len(base)):
-            prev=base.iloc[i-1]; cur=base.iloc[i]
-            inter=max(0.0,min(n(prev.high),n(cur.high))-max(n(prev.low),n(cur.low)))
-            union=max(n(prev.high),n(cur.high))-min(n(prev.low),n(cur.low))
-            overlap_scores.append(inter/max(union,1e-12))
-        overlap_mean=sum(overlap_scores)/max(len(overlap_scores),1); touch_band=span*0.20
-        upper_touches=sum(1 for h in highs_base if h>=hi-touch_band); lower_touches=sum(1 for l in lows_base if l<=lo+touch_band)
-        quality={"normalized_close_drift":drift_pct_range,"mean_candle_overlap":overlap_mean,"upper_boundary_touches":upper_touches,"lower_boundary_touches":lower_touches,"base_candles":len(base),"quality_pass":False}
-        diag["range_quality"]=quality; quality_reasons=[]
+        # Structure-first range detection: repeated local swing clusters, not window extremes.
+        candle_spans=[max(n(r.high)-n(r.low),0.0) for _,r in base.iterrows()]
+        median_span=sorted(candle_spans)[len(candle_spans)//2] if candle_spans else 0.0
+        cluster_tol=max(median_span*0.65,n(base.close.mean())*0.00035)
+        upper_pivots=[]; lower_pivots=[]
+        for i in range(2,len(base)-2):
+            h=n(base.iloc[i].high); l=n(base.iloc[i].low)
+            nearby_high=[n(base.iloc[j].high) for j in range(i-2,i+3)]
+            nearby_low=[n(base.iloc[j].low) for j in range(i-2,i+3)]
+            if h>=max(nearby_high) and nearby_high.count(h)==1: upper_pivots.append(h)
+            if l<=min(nearby_low) and nearby_low.count(l)==1: lower_pivots.append(l)
+        def cluster_levels(values,tol):
+            groups=[]
+            for v in sorted(values):
+                if not groups or v-groups[-1][-1]>tol: groups.append([v])
+                else: groups[-1].append(v)
+            return [g for g in groups if len(g)>=2]
+        upper_clusters=cluster_levels(upper_pivots,cluster_tol)
+        lower_clusters=cluster_levels(lower_pivots,cluster_tol)
+        # Reject if no independently defended swing cluster on both sides.
+        upper_cluster=max(upper_clusters,key=lambda g:(len(g),sum(g)/len(g))) if upper_clusters else []
+        lower_cluster=min(lower_clusters,key=lambda g:(len(g),sum(g)/len(g))) if lower_clusters else []
+        hi=sum(upper_cluster)/len(upper_cluster) if upper_cluster else 0.0
+        lo=sum(lower_cluster)/len(lower_cluster) if lower_cluster else 0.0
+        width=(hi-lo)/max((hi+lo)/2,1e-12) if hi>lo>0 else 0.0
+        diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio},"range_detection":{"method":"5-candle swing pivots grouped into defended clusters","cluster_tolerance":cluster_tol,"upper_pivot_cluster":upper_cluster,"lower_pivot_cluster":lower_cluster,"upper_pivot_count":len(upper_cluster),"lower_pivot_count":len(lower_cluster)}}
+        quality_reasons=[]
+        if not upper_cluster: quality_reasons.append("NO_DEFENDED_UPPER_PIVOT_CLUSTER")
+        if not lower_cluster: quality_reasons.append("NO_DEFENDED_LOWER_PIVOT_CLUSTER")
+        if hi<=lo: quality_reasons.append("INVALID_STRUCTURAL_BOUNDS")
+        if width>0.05 or width<0.0015: quality_reasons.append("STRUCTURAL_RANGE_WIDTH_OUTSIDE_0_15_TO_5_PERCENT")
+        closes_base=[n(x) for x in base.close.tolist()]
+        if hi>lo:
+            span=max(hi-lo,1e-12); xvals=list(range(len(closes_base))); xmean=sum(xvals)/len(xvals); ymean=sum(closes_base)/len(closes_base)
+            denom=sum((x-xmean)**2 for x in xvals) or 1.0
+            slope=sum((x-xmean)*(y-ymean) for x,y in zip(xvals,closes_base))/denom
+            drift_pct_range=abs(slope*(len(closes_base)-1))/span
+            overlap_scores=[]
+            for i in range(1,len(base)):
+                prev=base.iloc[i-1]; cur=base.iloc[i]
+                inter=max(0.0,min(n(prev.high),n(cur.high))-max(n(prev.low),n(cur.low)))
+                union=max(n(prev.high),n(cur.high))-min(n(prev.low),n(cur.low))
+                overlap_scores.append(inter/max(union,1e-12))
+            overlap_mean=sum(overlap_scores)/max(len(overlap_scores),1)
+        else:
+            drift_pct_range=1.0; overlap_mean=0.0
+        upper_touches=len(upper_cluster); lower_touches=len(lower_cluster)
+        quality={"normalized_close_drift":drift_pct_range,"mean_candle_overlap":overlap_mean,"upper_boundary_touches":upper_touches,"lower_boundary_touches":lower_touches,"base_candles":len(base),"quality_pass":False,"pivot_cluster_tolerance":cluster_tol}
+        diag["range_quality"]=quality
         if drift_pct_range>0.40:quality_reasons.append("RANGE_DIRECTIONAL_DRIFT_TOO_HIGH")
         if overlap_mean<0.35:quality_reasons.append("RANGE_CANDLE_OVERLAP_TOO_LOW")
-        if upper_touches<2:quality_reasons.append("INSUFFICIENT_UPPER_BOUNDARY_REACTIONS")
-        if lower_touches<2:quality_reasons.append("INSUFFICIENT_LOWER_BOUNDARY_REACTIONS")
         quality["quality_pass"]=not quality_reasons;diag["range_quality_reasons"]=quality_reasons
-        if width>0.05 or width<0.0015:
-            self.close_active_range(s,symbol);s.setdefault("setup_by_symbol",{}).pop(symbol,None)
-            diag["status"]="NO_SETUP";diag["rejection_reasons"]=["RANGE_OUTSIDE_0_15_TO_5_PERCENT"];s["diagnostics"][symbol]=diag;self.save();return
         if quality_reasons:
             self.close_active_range(s,symbol);s.setdefault("setup_by_symbol",{}).pop(symbol,None)
             diag["status"]="NO_SETUP";diag["rejection_reasons"]=quality_reasons;s["diagnostics"][symbol]=diag;self.save();return
