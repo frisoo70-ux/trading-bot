@@ -13,6 +13,18 @@ def n(x,d=0.0):
     try: v=float(x); return v if math.isfinite(v) else d
     except Exception: return d
 
+def find_recent_sweep_reentry(candles, range_low, tolerance):
+    """Return (sweep candle, first later reclaim candle), or None."""
+    for i in range(max(0,len(candles)-6),len(candles)-1):
+        sweep=candles.iloc[i]
+        if n(sweep.get("low")) >= range_low-tolerance:
+            continue
+        for j in range(i+1,len(candles)):
+            reclaim=candles.iloc[j]
+            if n(reclaim.get("close")) > range_low:
+                return sweep,reclaim
+    return None
+
 class RangeManipulationPaper:
     def __init__(self,path,initial_balance=1000,trade_size=100,max_positions=5,max_exposure=500,on_save=None):
         self.path=Path(path); self.initial=float(initial_balance); self.size=float(trade_size)
@@ -224,17 +236,10 @@ class RangeManipulationPaper:
         if not setup:
             # Detect a sweep followed by re-entry within the recent confirmation
             # window. The sweep candle itself need not close back inside the range.
-            recent_sequence=pd.concat([recent,rows.iloc[-1:]],axis=0)
-            sweep_candidates=[]
-            for idx in range(len(recent_sequence)):
-                sw=recent_sequence.iloc[idx]
-                if n(sw.low)<lo-cluster_tol:
-                    reentry=next((recent_sequence.iloc[j] for j in range(idx+1,len(recent_sequence))
-                                  if n(recent_sequence.iloc[j].close)>lo),None)
-                    if reentry is not None:
-                        sweep_candidates.append((sw,reentry))
-            if sweep_candidates:
-                sw,reentry=min(sweep_candidates,key=lambda pair:n(pair[0].low))
+            recent_sequence=pd.concat([recent,rows.iloc[-1:]],axis=0).reset_index(drop=True)
+            sweep_reentry=find_recent_sweep_reentry(recent_sequence,lo,cluster_tol)
+            if sweep_reentry:
+                sw,reentry=sweep_reentry
                 setup={"stage":"MANIPULATION","range_high":hi,"range_low":lo,"poc":level,
                        "sweep_low":n(sw.low),"sweep_time":str(sw.time),
                        "reentry_time":str(reentry.time),"created_at":key}
