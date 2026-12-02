@@ -180,6 +180,8 @@ class RangeManipulationPaper:
         quality_reasons=[]
         if not upper_cluster: quality_reasons.append("NO_DEFENDED_UPPER_PIVOT_CLUSTER")
         if not lower_cluster: quality_reasons.append("NO_DEFENDED_LOWER_PIVOT_CLUSTER")
+        if upper_defended_touches<2: quality_reasons.append("UPPER_BOUNDARY_NOT_DEFENDED_TWICE")
+        if lower_defended_touches<2: quality_reasons.append("LOWER_BOUNDARY_NOT_DEFENDED_TWICE")
         if hi<=lo: quality_reasons.append("INVALID_STRUCTURAL_BOUNDS")
         if width>0.05 or width<0.0015: quality_reasons.append("STRUCTURAL_RANGE_WIDTH_OUTSIDE_0_15_TO_5_PERCENT")
         closes_base=[n(x) for x in base.close.tolist()]
