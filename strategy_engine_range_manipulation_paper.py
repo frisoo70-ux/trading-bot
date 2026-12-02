@@ -5,10 +5,10 @@ from pathlib import Path
 from datetime import datetime
 import pandas as pd
 
-VERSION="range_manipulation_v3_structure_clusters"
+VERSION="range_manipulation_v4_multiscale_reentry"
 ADAPTIVE_RANGE_MIN=12
-ADAPTIVE_RANGE_MAX=36
-ADAPTIVE_RANGE_REFERENCE=24
+ADAPTIVE_RANGE_MAX=60
+ADAPTIVE_RANGE_REFERENCE=36
 def n(x,d=0.0):
     try: v=float(x); return v if math.isfinite(v) else d
     except Exception: return d
@@ -127,10 +127,12 @@ class RangeManipulationPaper:
         if len(df)<needed:return
         rows=df.tail(needed).copy()
         base=rows.iloc[:adaptive_len]; recent=rows.iloc[-6:-1]; last=rows.iloc[-1]
-        # Structure-first range detection: repeated local swing clusters, not window extremes.
+        # Multi-scale structure detection: use defended pivot zones, then validate
+        # them against repeated candle touches. A single clean pivot may define an
+        # edge when several candles defend the same price area.
         candle_spans=[max(n(r.high)-n(r.low),0.0) for _,r in base.iterrows()]
         median_span=sorted(candle_spans)[len(candle_spans)//2] if candle_spans else 0.0
-        cluster_tol=max(median_span*0.65,n(base.close.mean())*0.00035)
+        cluster_tol=max(median_span*0.85,n(base.close.mean())*0.0005)
         upper_pivots=[]; lower_pivots=[]
         for i in range(2,len(base)-2):
             h=n(base.iloc[i].high); l=n(base.iloc[i].low)
@@ -141,18 +143,28 @@ class RangeManipulationPaper:
         def cluster_levels(values,tol):
             groups=[]
             for v in sorted(values):
-                if not groups or v-groups[-1][-1]>tol: groups.append([v])
-                else: groups[-1].append(v)
-            return [g for g in groups if len(g)>=2]
+                # Compare with cluster mean, preventing chained pivots from
+                # creating an artificially wide resistance/support zone.
+                if not groups or v-(sum(groups[-1])/len(groups[-1]))>tol:
+                    groups.append([v])
+                else:
+                    groups[-1].append(v)
+            return groups
         upper_clusters=cluster_levels(upper_pivots,cluster_tol)
         lower_clusters=cluster_levels(lower_pivots,cluster_tol)
-        # Reject if no independently defended swing cluster on both sides.
-        upper_cluster=max(upper_clusters,key=lambda g:(len(g),sum(g)/len(g))) if upper_clusters else []
-        lower_cluster=min(lower_clusters,key=lambda g:(len(g),sum(g)/len(g))) if lower_clusters else []
+        def touch_count(cluster,side):
+            center=sum(cluster)/len(cluster)
+            values=base.high.tolist() if side=="upper" else base.low.tolist()
+            return sum(1 for value in values if abs(n(value)-center)<=cluster_tol)
+        # Select the best defended zone, not simply the most extreme pivot.
+        upper_cluster=max(upper_clusters,key=lambda g:(touch_count(g,"upper"),len(g),sum(g)/len(g))) if upper_clusters else []
+        lower_cluster=max(lower_clusters,key=lambda g:(touch_count(g,"lower"),len(g),-sum(g)/len(g))) if lower_clusters else []
         hi=sum(upper_cluster)/len(upper_cluster) if upper_cluster else 0.0
         lo=sum(lower_cluster)/len(lower_cluster) if lower_cluster else 0.0
+        upper_defended_touches=touch_count(upper_cluster,"upper") if upper_cluster else 0
+        lower_defended_touches=touch_count(lower_cluster,"lower") if lower_cluster else 0
         width=(hi-lo)/max((hi+lo)/2,1e-12) if hi>lo>0 else 0.0
-        diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio},"range_detection":{"method":"5-candle swing pivots grouped into defended clusters","cluster_tolerance":cluster_tol,"upper_pivot_cluster":upper_cluster,"lower_pivot_cluster":lower_cluster,"upper_pivot_count":len(upper_cluster),"lower_pivot_count":len(lower_cluster)}}
+        diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio},"range_detection":{"method":"5-candle swing pivots grouped into defended clusters","cluster_tolerance":cluster_tol,"upper_pivot_cluster":upper_cluster,"lower_pivot_cluster":lower_cluster,"upper_pivot_count":len(upper_cluster),"lower_pivot_count":len(lower_cluster),"upper_defended_touches":upper_defended_touches,"lower_defended_touches":lower_defended_touches,"lookback_mode":"extended_adaptive_up_to_60"}}
         quality_reasons=[]
         if not upper_cluster: quality_reasons.append("NO_DEFENDED_UPPER_PIVOT_CLUSTER")
         if not lower_cluster: quality_reasons.append("NO_DEFENDED_LOWER_PIVOT_CLUSTER")
@@ -173,7 +185,7 @@ class RangeManipulationPaper:
             overlap_mean=sum(overlap_scores)/max(len(overlap_scores),1)
         else:
             drift_pct_range=1.0; overlap_mean=0.0
-        upper_touches=len(upper_cluster); lower_touches=len(lower_cluster)
+        upper_touches=upper_defended_touches; lower_touches=lower_defended_touches
         quality={"normalized_close_drift":drift_pct_range,"mean_candle_overlap":overlap_mean,"upper_boundary_touches":upper_touches,"lower_boundary_touches":lower_touches,"base_candles":len(base),"quality_pass":False,"pivot_cluster_tolerance":cluster_tol}
         diag["range_quality"]=quality
         if drift_pct_range>0.40:quality_reasons.append("RANGE_DIRECTIONAL_DRIFT_TOO_HIGH")
@@ -210,14 +222,22 @@ class RangeManipulationPaper:
             # Preserve the frozen POC/range during the setup; do not silently re-anchor.
             hi=n(setup.get("range_high"),hi);lo=n(setup.get("range_low"),lo);level=n(setup.get("poc"),level)
         if not setup:
-            sweep_rows=[]
-            for _,r in recent.iterrows():
-                if n(r.low)<lo and n(r.close)>lo:sweep_rows.append(r)
-            if n(last.low)<lo and n(last.close)>lo:sweep_rows.append(last)
-            if sweep_rows:
-                sw=min(sweep_rows,key=lambda r:n(r.low))
+            # Detect a sweep followed by re-entry within the recent confirmation
+            # window. The sweep candle itself need not close back inside the range.
+            recent_sequence=pd.concat([recent,rows.iloc[-1:]],axis=0)
+            sweep_candidates=[]
+            for idx in range(len(recent_sequence)):
+                sw=recent_sequence.iloc[idx]
+                if n(sw.low)<lo-cluster_tol:
+                    reentry=next((recent_sequence.iloc[j] for j in range(idx+1,len(recent_sequence))
+                                  if n(recent_sequence.iloc[j].close)>lo),None)
+                    if reentry is not None:
+                        sweep_candidates.append((sw,reentry))
+            if sweep_candidates:
+                sw,reentry=min(sweep_candidates,key=lambda pair:n(pair[0].low))
                 setup={"stage":"MANIPULATION","range_high":hi,"range_low":lo,"poc":level,
-                       "sweep_low":n(sw.low),"sweep_time":str(sw.time),"created_at":key}
+                       "sweep_low":n(sw.low),"sweep_time":str(sw.time),
+                       "reentry_time":str(reentry.time),"created_at":key}
                 setups[symbol]=setup
         tolerance=max(step*1.25,price*0.0015)
         stage=setup.get("stage") if setup else "NO_MANIPULATION"
@@ -230,7 +250,7 @@ class RangeManipulationPaper:
             elif stage=="POC_RETEST" and n(key)>n(setup.get("retest_time")) and n(last.close)>n(last.open) and n(last.close)>level:
                 setup["stage"]="CONFIRMED";setup["confirmation_time"]=key;stage="CONFIRMED"
         diag["range_window_candles"]=[{"time":str(r["time"]),"open":n(r["open"]),"high":n(r["high"]),"low":n(r["low"]),"close":n(r["close"]),"volume":n(r["volume"])} for _,r in base.iterrows()]
-        diag.update({"volume_level":level,"poc_frozen":bool(setup),"setup_stage":stage,"sweep_time":setup.get("sweep_time") if setup else None,"above_poc_time":setup.get("above_poc_time") if setup else None,"retest_time":setup.get("retest_time") if setup else None,"confirmation_time":setup.get("confirmation_time") if setup else None,
+        diag.update({"volume_level":level,"poc_frozen":bool(setup),"setup_stage":stage,"sweep_time":setup.get("sweep_time") if setup else None,"reentry_time":setup.get("reentry_time") if setup else None,"above_poc_time":setup.get("above_poc_time") if setup else None,"retest_time":setup.get("retest_time") if setup else None,"confirmation_time":setup.get("confirmation_time") if setup else None,
           "low_sweep_reclaim":bool(setup),"sweep_low":setup.get("sweep_low") if setup else None,
           "poc_crossed":stage in ("ABOVE_POC","POC_RETEST","CONFIRMED"),
           "poc_retested":stage in ("POC_RETEST","CONFIRMED"),"confirmation":stage=="CONFIRMED",
