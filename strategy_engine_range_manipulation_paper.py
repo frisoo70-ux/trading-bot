@@ -34,10 +34,12 @@ class RangeManipulationPaper:
                 if not isinstance(s.get("range_history"),list): s["range_history"]=[]
                 if not isinstance(s.get("active_range_by_symbol"),dict): s["active_range_by_symbol"]={}
                 if not isinstance(s.get("setup_by_symbol"),dict): s["setup_by_symbol"]={}
+                # Persisted snapshots can predate the code version loading them.
+                s["engine_version"]=VERSION
                 self.state=s
             return self.state
     def save(self):
-        s=self.load(); s["updated_at"]=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        s=self.load(); s["engine_version"]=VERSION; s["updated_at"]=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.path.parent.mkdir(parents=True,exist_ok=True); tmp=self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(s,indent=2,ensure_ascii=False)); tmp.replace(self.path)
         if callable(self.on_save):
@@ -103,6 +105,9 @@ class RangeManipulationPaper:
         if df is None or len(df)<18 or not all(c in df.columns for c in ("time","open","high","low","close","volume")):return
         s=self.load(); symbol=str(symbol); price=n(current_price)
         last=df.iloc[-1]; closed_price=n(last.get("close"),price); key=str(last.get("time",ct))
+        # This input contains closed candles only. Process each candle once, including position management.
+        if s["last_evaluated_candle_by_symbol"].get(symbol)==key:return
+        s["last_evaluated_candle_by_symbol"][symbol]=key
         pos=next((p for p in s["positions"] if p["symbol"]==symbol),None)
         if pos:
             pos["current_price"]=closed_price
@@ -112,8 +117,6 @@ class RangeManipulationPaper:
             else:
                 pos["unrealized_pnl"]=(closed_price-pos["entry_price"])*pos["qty"]-pos["entry_fee"]-closed_price*pos["qty"]*pos["fee_rate"]; self.save()
             return
-        if s["last_evaluated_candle_by_symbol"].get(symbol)==key:return
-        s["last_evaluated_candle_by_symbol"][symbol]=key
         # Adapt consolidation lookback inversely to relative short-term volatility.
         tr=(df["high"]-df["low"]).abs()
         prev_close=df["close"].shift(1)
