@@ -1,7 +1,7 @@
-import tempfile, unittest
+import json, tempfile, unittest
 from pathlib import Path
 import pandas as pd
-from strategy_engine_range_manipulation_paper import RangeManipulationPaper
+from strategy_engine_range_manipulation_paper import RangeManipulationPaper, VERSION
 
 def execution(symbol, side, notional, reference):
     assert side == "BUY" or side == "SELL"
@@ -101,5 +101,45 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertEqual(len(e.load()["positions"]),0)
         self.assertEqual(e.load()["trades"][-1]["exit_reason"],"TARGET")
         self.tmp.cleanup()
+
+
+    def test_load_migrates_stale_engine_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"state.json"
+            path.write_text(json.dumps({"engine_version":"range_manipulation_v1","positions":[],"trades":[]}))
+            e=RangeManipulationPaper(path)
+            self.assertEqual(e.load()["engine_version"], VERSION)
+            e.save()
+            persisted=json.loads(path.read_text())
+            self.assertEqual(persisted["engine_version"], VERSION)
+
+    def test_open_position_deduplicates_same_closed_candle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            saves=[]
+            e=RangeManipulationPaper(Path(tmp)/"state.json",on_save=lambda:saves.append(True))
+            s=e.load()
+            s["positions"]=[{"symbol":"BTC","side":"LONG","entry_price":100,"qty":1,
+                "notional":100,"entry_fee":0,"fee_rate":0,"stop":95,"target":105,"current_price":100}]
+            df=self.frame(100)
+            e.process_symbol("BTC",df,100,29,execution)
+            self.assertEqual(s["last_evaluated_candle_by_symbol"].get("BTC"),"29")
+            self.assertEqual(len(saves),1)
+            e.process_symbol("BTC",df,100,29,execution)
+            self.assertEqual(len(saves),1,"same closed candle must not cause another save")
+            self.assertEqual(len(s["trades"]),0)
+
+    def test_closed_candle_that_exits_position_is_marked_processed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            e=RangeManipulationPaper(Path(tmp)/"state.json")
+            s=e.load()
+            s["positions"]=[{"symbol":"BTC","side":"LONG","entry_price":100,"qty":1,
+                "notional":100,"entry_fee":0,"fee_rate":0,"stop":95,"target":105,"current_price":100}]
+            df=self.frame(94)
+            e.process_symbol("BTC",df,94,29,execution)
+            self.assertEqual(s["last_evaluated_candle_by_symbol"].get("BTC"),"29")
+            self.assertEqual(len(s["trades"]),1)
+            self.assertEqual(s["trades"][-1]["exit_reason"],"STOP")
+            e.process_symbol("BTC",df,94,29,execution)
+            self.assertEqual(len(s["trades"]),1,"same closed candle must not be reprocessed after exit")
 
 if __name__=="__main__":unittest.main()
