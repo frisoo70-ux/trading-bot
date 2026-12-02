@@ -1,7 +1,7 @@
 import tempfile, unittest
 from pathlib import Path
 import pandas as pd
-from strategy_engine_range_manipulation_paper import RangeManipulationPaper
+from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry
 
 def execution(symbol, side, notional, reference):
     assert side == "BUY" or side == "SELL"
@@ -39,6 +39,25 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertIsNotNone(diag)
         self.assertIn("status",diag)
         self.tmp.cleanup()
+
+    def test_detects_sweep_that_reclaims_on_a_later_candle(self):
+        rows=pd.DataFrame([
+            {"time":1,"open":100.1,"high":100.3,"low":99.7,"close":99.8,"volume":10},
+            {"time":2,"open":99.8,"high":100.2,"low":99.6,"close":100.1,"volume":10},
+            {"time":3,"open":100.1,"high":100.4,"low":99.9,"close":100.2,"volume":10},
+        ])
+        result=find_recent_sweep_reentry(rows,100.0,0.1)
+        self.assertIsNotNone(result)
+        sweep,reclaim=result
+        self.assertEqual(sweep["time"],1)
+        self.assertEqual(reclaim["time"],2)
+
+    def test_does_not_accept_sweep_without_later_reclaim(self):
+        rows=pd.DataFrame([
+            {"time":1,"open":100.1,"high":100.3,"low":99.7,"close":99.8,"volume":10},
+            {"time":2,"open":99.8,"high":99.9,"low":99.5,"close":99.7,"volume":10},
+        ])
+        self.assertIsNone(find_recent_sweep_reentry(rows,100.0,0.1))
 
     def test_requires_sequential_poc_cross_retest_confirmation(self):
         e=self.make_engine()
