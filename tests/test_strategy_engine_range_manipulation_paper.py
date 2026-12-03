@@ -64,6 +64,7 @@ class RangeManipPaperTests(unittest.TestCase):
             {"high":101.2,"low":100.5,"close":100.7},
             {"high":101.1,"low":100.4,"close":100.6},
             {"high":100.8,"low":100.2,"close":100.4},
+            {"high":100.9,"low":100.3,"close":100.5},
             {"high":101.2,"low":100.5,"close":100.7},
         ])
         self.assertEqual(count_distinct_boundary_rejections(rows,101.0,0.1,"upper",4),2)
@@ -81,6 +82,7 @@ class RangeManipPaperTests(unittest.TestCase):
             {"high":100.5,"low":98.8,"close":99.3},
             {"high":100.6,"low":99.2,"close":99.5},
             {"high":100.8,"low":99.4,"close":99.8},
+            {"high":100.7,"low":99.3,"close":99.6},
             {"high":100.5,"low":98.8,"close":99.3},
         ])
         self.assertEqual(count_distinct_boundary_rejections(rows,99.0,0.1,"lower",4),2)
