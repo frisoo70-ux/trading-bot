@@ -1,7 +1,7 @@
 import tempfile, unittest
 from pathlib import Path
 import pandas as pd
-from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry
+from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry, count_distinct_boundary_rejections
 
 def execution(symbol, side, notional, reference):
     assert side == "BUY" or side == "SELL"
@@ -58,6 +58,32 @@ class RangeManipPaperTests(unittest.TestCase):
             {"time":2,"open":99.8,"high":99.9,"low":99.5,"close":99.7,"volume":10},
         ])
         self.assertIsNone(find_recent_sweep_reentry(rows,100.0,0.1))
+
+    def test_counts_two_separate_upper_rejections(self):
+        rows=pd.DataFrame([
+            {"high":101.2,"low":100.5,"close":100.7},
+            {"high":101.1,"low":100.4,"close":100.6},
+            {"high":100.8,"low":100.2,"close":100.4},
+            {"high":101.2,"low":100.5,"close":100.7},
+        ])
+        self.assertEqual(count_distinct_boundary_rejections(rows,101.0,0.1,"upper",4),2)
+
+    def test_consecutive_candles_in_one_reaction_count_once(self):
+        rows=pd.DataFrame([
+            {"high":101.2,"low":100.5,"close":100.7},
+            {"high":101.1,"low":100.4,"close":100.6},
+            {"high":101.2,"low":100.5,"close":100.7},
+        ])
+        self.assertEqual(count_distinct_boundary_rejections(rows,101.0,0.1,"upper",4),1)
+
+    def test_counts_two_separate_lower_rejections(self):
+        rows=pd.DataFrame([
+            {"high":100.5,"low":98.8,"close":99.3},
+            {"high":100.6,"low":99.2,"close":99.5},
+            {"high":100.8,"low":99.4,"close":99.8},
+            {"high":100.5,"low":98.8,"close":99.3},
+        ])
+        self.assertEqual(count_distinct_boundary_rejections(rows,99.0,0.1,"lower",4),2)
 
     def test_requires_sequential_poc_cross_retest_confirmation(self):
         e=self.make_engine()
