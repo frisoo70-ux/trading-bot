@@ -25,6 +25,21 @@ def find_recent_sweep_reentry(candles, range_low, tolerance):
                 return sweep,reclaim
     return None
 
+def count_distinct_boundary_rejections(candles, level, tolerance, side, min_separation=4):
+    """Count separated rejection events; consecutive candles in one reaction count once."""
+    candidates=[]
+    for i,(_,row) in enumerate(candles.iterrows()):
+        if side=="upper":
+            touched=n(row.get("high")) >= level-tolerance
+            rejected=n(row.get("close")) < level-tolerance
+        else:
+            touched=n(row.get("low")) <= level+tolerance
+            rejected=n(row.get("close")) > level+tolerance
+        if touched and rejected:
+            if not candidates or i-candidates[-1] >= min_separation:
+                candidates.append(i)
+    return len(candidates)
+
 class RangeManipulationPaper:
     def __init__(self,path,initial_balance=1000,trade_size=100,max_positions=5,max_exposure=500,on_save=None):
         self.path=Path(path); self.initial=float(initial_balance); self.size=float(trade_size)
@@ -165,9 +180,9 @@ class RangeManipulationPaper:
         upper_clusters=cluster_levels(upper_pivots,cluster_tol)
         lower_clusters=cluster_levels(lower_pivots,cluster_tol)
         def touch_count(cluster,side):
+            if not cluster: return 0
             center=sum(cluster)/len(cluster)
-            values=base.high.tolist() if side=="upper" else base.low.tolist()
-            return sum(1 for value in values if abs(n(value)-center)<=cluster_tol)
+            return count_distinct_boundary_rejections(base,center,cluster_tol,side,min_separation=4)
         # Select the best defended zone, not simply the most extreme pivot.
         upper_cluster=max(upper_clusters,key=lambda g:(touch_count(g,"upper"),len(g),sum(g)/len(g))) if upper_clusters else []
         lower_cluster=max(lower_clusters,key=lambda g:(touch_count(g,"lower"),len(g),-sum(g)/len(g))) if lower_clusters else []
@@ -176,7 +191,7 @@ class RangeManipulationPaper:
         upper_defended_touches=touch_count(upper_cluster,"upper") if upper_cluster else 0
         lower_defended_touches=touch_count(lower_cluster,"lower") if lower_cluster else 0
         width=(hi-lo)/max((hi+lo)/2,1e-12) if hi>lo>0 else 0.0
-        diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio},"range_detection":{"method":"5-candle swing pivots grouped into defended clusters","cluster_tolerance":cluster_tol,"upper_pivot_cluster":upper_cluster,"lower_pivot_cluster":lower_cluster,"upper_pivot_count":len(upper_cluster),"lower_pivot_count":len(lower_cluster),"upper_defended_touches":upper_defended_touches,"lower_defended_touches":lower_defended_touches,"lookback_mode":"extended_adaptive_up_to_60"}}
+        diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio},"range_detection":{"method":"5-candle swing pivots + at least 2 distinct upper/lower rejection events","cluster_tolerance":cluster_tol,"upper_pivot_cluster":upper_cluster,"lower_pivot_cluster":lower_cluster,"upper_pivot_count":len(upper_cluster),"lower_pivot_count":len(lower_cluster),"upper_defended_touches":upper_defended_touches,"lower_defended_touches":lower_defended_touches,"min_distinct_rejections_per_boundary":2,"rejection_event_min_separation_candles":4,"lookback_mode":"extended_adaptive_up_to_60"}}
         quality_reasons=[]
         if not upper_cluster: quality_reasons.append("NO_DEFENDED_UPPER_PIVOT_CLUSTER")
         if not lower_cluster: quality_reasons.append("NO_DEFENDED_LOWER_PIVOT_CLUSTER")
