@@ -3026,6 +3026,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             exits = []
             seen_ranges = set()
 
+            def chart_time_ms(value):
+                try:
+                    return int(float(value))
+                except (TypeError, ValueError):
+                    return None
+
             # Only explicitly validated range-history records are drawable.
             for item in (state.get("range_history") or []):
                 if item.get("symbol") != symbol or item.get("validated") is not True:
@@ -3048,12 +3054,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         pocs.append({"time": stored_poc_time // 1000, "price": stored_poc, "kind": "DETECTED_RANGE"})
                 except (TypeError, ValueError):
                     pass
-
-            def chart_time_ms(value):
-                try:
-                    return int(float(value))
-                except (TypeError, ValueError):
-                    return None
 
             # POC du range actuellement évalué: l'afficher dès sa détection,
             # indépendamment de l'existence d'une position/trade.
