@@ -245,6 +245,13 @@ class RangeManipulationPaper:
             typ=(n(row.high)+n(row.low)+n(row.close))/3; ix=max(0,min(bins-1,int((typ-lo)/max(step,1e-12))))
             vp[ix]+=n(row.volume)
         level=lo+(vp.index(max(vp))+0.5)*step if step>0 else (hi+lo)/2
+        # Persist the POC with its validated range so the chart does not depend
+        # solely on the transient per-symbol diagnostics snapshot.
+        active_range_id=s.setdefault("active_range_by_symbol",{}).get(symbol)
+        poc_record=next((x for x in s.setdefault("range_history",[]) if x.get("id")==active_range_id),None)
+        if poc_record is not None:
+            poc_record["poc"]=float(level)
+            poc_record["poc_time"]=int(float(base.iloc[-1]["time"]))
         # A setup is persistent and advances only on later closed candles.
         setups=s.setdefault("setup_by_symbol",{}); setup=setups.get(symbol)
         if setup and (setup.get("range_high")!=hi or setup.get("range_low")!=lo):
