@@ -2785,7 +2785,7 @@ function rangeDrawOverlay(){
   const x1=xAt(a.start),x2=xAt(a.end),y1=yAt(a.high),y2=yAt(a.low);
   if(x1==null||x2==null||y1==null||y2==null)return;
   const x=Math.min(x1,x2),y=Math.min(y1,y2),rw=Math.max(1,Math.abs(x2-x1)),rh=Math.max(1,Math.abs(y2-y1));
-  rangeRects.push({range:a,right:x2,top:y,bottom:y+rh});
+  rangeRects.push({range:a,left:x,right:x2,top:y,bottom:y+rh});
   els.push('<rect x="'+x+'" y="'+y+'" width="'+rw+'" height="'+rh+'" rx="2" fill="rgba(34,197,94,.055)" stroke="#22c55e" stroke-width="1.5"/>');
  });
  (rangeOverlayState.events||[]).forEach(p=>{const x=xAt(p.time),y=yAt(p.price);if(x==null||y==null)return;const color=p.color||'#a78bfa';els.push('<circle cx="'+x+'" cy="'+y+'" r="6" fill="'+color+'" stroke="#fff" stroke-width="1.3"/><text x="'+(x+8)+'" y="'+(y-8)+'" fill="'+color+'" font-size="11" font-weight="bold" stroke="#0b1220" stroke-width="3" paint-order="stroke">'+String(p.label||p.kind)+'</text>');});
@@ -2799,7 +2799,11 @@ function rangeDrawOverlay(){
   let x=xAt(p.time);
   if(p.kind==='DETECTED_RANGE'){
    const matching=rangeRects.filter(r=>Number(p.price)<=Number(r.range.high)&&Number(p.price)>=Number(r.range.low));
-   if(matching.length)x=matching[matching.length-1].right;
+   if(matching.length){
+    const zone=matching[matching.length-1];x=zone.right;
+    els.push('<line x1="'+Math.max(0,zone.left)+'" y1="'+y+'" x2="'+Math.min(w,zone.right)+'" y2="'+y+'" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="6 3"/><circle cx="'+x+'" cy="'+y+'" r="7" fill="#f59e0b" stroke="#fef3c7" stroke-width="2"><title>POC '+String(p.price)+'</title></circle><text x="'+Math.max(2,x-34)+'" y="'+(y-10)+'" fill="#fbbf24" font-size="12" font-weight="bold" stroke="#0b1220" stroke-width="3" paint-order="stroke">POC</text>');
+    return;
+   }
   }
   if(x==null)return;
   els.push('<line x1="'+Math.max(0,x-18)+'" y1="'+y+'" x2="'+Math.min(w,x+18)+'" y2="'+y+'" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 2"/><circle cx="'+x+'" cy="'+y+'" r="7" fill="#f59e0b" stroke="#fef3c7" stroke-width="2"><title>POC '+String(p.price)+'</title></circle>');
@@ -3036,6 +3040,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if key not in seen_ranges:
                     seen_ranges.add(key)
                     ranges.append({"start": start_ms // 1000, "end": end_ms // 1000, "high": high, "low": low, "samples": int(item.get("samples",1))})
+                # Historical POC is persisted alongside each validated range.
+                try:
+                    stored_poc = float(item.get("poc"))
+                    stored_poc_time = chart_time_ms(item.get("poc_time"))
+                    if stored_poc_time is not None:
+                        pocs.append({"time": stored_poc_time // 1000, "price": stored_poc, "kind": "DETECTED_RANGE"})
+                except (TypeError, ValueError):
+                    pass
 
             def chart_time_ms(value):
                 try:
