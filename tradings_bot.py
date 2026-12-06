@@ -3023,6 +3023,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             ranges = []
             entries = []
             pocs = []
+            pocs_by_range = {}
             exits = []
             seen_ranges = set()
 
@@ -3051,9 +3052,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     stored_poc = float(item.get("poc"))
                     stored_poc_time = chart_time_ms(item.get("poc_time"))
                     if stored_poc_time is not None:
-                        pocs.append({"time": stored_poc_time // 1000, "price": stored_poc, "kind": "DETECTED_RANGE"})
+                        candidate = {"time": stored_poc_time // 1000, "price": stored_poc, "kind": "DETECTED_RANGE"}
+                        previous = pocs_by_range.get(key)
+                        # Keep only the latest POC snapshot for each consolidated range.
+                        if previous is None or candidate["time"] >= previous["time"]:
+                            pocs_by_range[key] = candidate
                 except (TypeError, ValueError):
                     pass
+
+            pocs.extend(pocs_by_range.values())
 
             # POC du range actuellement évalué: l'afficher dès sa détection,
             # indépendamment de l'existence d'une position/trade.
@@ -3066,7 +3073,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 # Utiliser l'heure de la dernière bougie réellement présente dans le graphique.
                 # Ajouter interval_ms plaçait parfois le marqueur hors de la zone visible.
                 diag_time = chart_time_ms(diag_window[-1].get("time"))
-            if diag_poc is not None and diag_time is not None:
+            active_range_id = (state.get("active_range_by_symbol") or {}).get(symbol)
+            active_range = next((x for x in (state.get("range_history") or []) if x.get("id") == active_range_id), None)
+            active_has_persisted_poc = bool(active_range and active_range.get("poc") is not None and active_range.get("poc_time") is not None)
+            if diag_poc is not None and diag_time is not None and not active_has_persisted_poc:
                 try:
                     pocs.append({"time": diag_time // 1000, "price": float(diag_poc), "kind": "DETECTED_RANGE"})
                 except (TypeError, ValueError):
