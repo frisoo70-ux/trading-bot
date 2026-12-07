@@ -91,7 +91,7 @@ class RangeManipPaperTests(unittest.TestCase):
         ])
         self.assertEqual(count_distinct_boundary_rejections(rows,99.0,0.1,"lower",4),2)
 
-    def test_requires_sequential_poc_cross_retest_confirmation(self):
+    def test_rejected_range_is_traced_without_opening_position(self):
         e=self.make_engine()
         rows=[]
         for i in range(20):
@@ -111,9 +111,11 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertNotEqual(diag.get("setup_stage"),"CONFIRMED")
         trace=e.load()["decision_trace_by_symbol"]["SOL"]
         self.assertTrue(trace)
-        self.assertIn("stage",trace[-1])
-        self.assertIn("poc",trace[-1])
-        self.assertIn("rejection_reasons",trace[-1])
+        self.assertEqual(trace[-1]["event"],"RANGE_REJECTED")
+        self.assertEqual(trace[-1]["stage"],"RANGE_FILTER")
+        self.assertIn("RANGE_DIRECTIONAL_DRIFT_TOO_HIGH",trace[-1]["rejection_reasons"])
+        self.assertIn("candle",trace[-1])
+        self.assertIn("range",trace[-1])
         self.tmp.cleanup()
 
     def test_range_history_coalesces_overlapping_windows_and_starts_new_on_break(self):
