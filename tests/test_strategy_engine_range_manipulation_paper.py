@@ -29,6 +29,10 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertFalse(diag["range_quality"]["quality_pass"])
         self.assertIn("RANGE_DIRECTIONAL_DRIFT_TOO_HIGH",diag["range_quality_reasons"])
         self.assertEqual(diag["status"],"NO_SETUP")
+        trace=e.load()["decision_trace_by_symbol"]["XRP"]
+        self.assertEqual(trace[-1]["event"],"RANGE_REJECTED")
+        self.assertIn("RANGE_DIRECTIONAL_DRIFT_TOO_HIGH",trace[-1]["rejection_reasons"])
+        self.assertIn("candle",trace[-1])
         self.tmp.cleanup()
 
     def test_diagnostic_records_no_setup_reasons(self):
@@ -105,6 +109,11 @@ class RangeManipPaperTests(unittest.TestCase):
         diag=e.load()["diagnostics"].get("SOL")
         self.assertIsNotNone(diag)
         self.assertNotEqual(diag.get("setup_stage"),"CONFIRMED")
+        trace=e.load()["decision_trace_by_symbol"]["SOL"]
+        self.assertTrue(trace)
+        self.assertIn("stage",trace[-1])
+        self.assertIn("poc",trace[-1])
+        self.assertIn("rejection_reasons",trace[-1])
         self.tmp.cleanup()
 
     def test_range_history_coalesces_overlapping_windows_and_starts_new_on_break(self):
