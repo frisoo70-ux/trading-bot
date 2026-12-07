@@ -46,7 +46,7 @@ class RangeManipulationPaper:
         self.max_positions=int(max_positions); self.max_exposure=float(max_exposure); self.on_save=on_save
         self.lock=threading.RLock(); self.state=None
     def empty(self):
-        return {"engine_version":VERSION,"initial_balance":self.initial,"realized_pnl":0.0,"positions":[],"trades":[],"diagnostics":{},"last_evaluated_candle_by_symbol":{},"range_history":[],"active_range_by_symbol":{},"setup_by_symbol":{},"updated_at":None}
+        return {"engine_version":VERSION,"initial_balance":self.initial,"realized_pnl":0.0,"positions":[],"trades":[],"diagnostics":{},"last_evaluated_candle_by_symbol":{},"range_history":[],"active_range_by_symbol":{},"setup_by_symbol":{},"decision_trace_by_symbol":{},"updated_at":None
     def load(self):
         with self.lock:
             if self.state is None:
@@ -61,6 +61,7 @@ class RangeManipulationPaper:
                 if not isinstance(s.get("range_history"),list): s["range_history"]=[]
                 if not isinstance(s.get("active_range_by_symbol"),dict): s["active_range_by_symbol"]={}
                 if not isinstance(s.get("setup_by_symbol"),dict): s["setup_by_symbol"]={}
+                if not isinstance(s.get("decision_trace_by_symbol"),dict): s["decision_trace_by_symbol"]={}
                 self.state=s
             return self.state
     def save(self):
@@ -70,6 +71,13 @@ class RangeManipulationPaper:
         if callable(self.on_save):
             try:self.on_save()
             except Exception:pass
+    def trace_decision(self,s,symbol,event):
+        """Persist a bounded candle-by-candle audit trail for setup and entry decisions."""
+        traces=s.setdefault("decision_trace_by_symbol",{}).setdefault(symbol,[])
+        traces.append(event)
+        if len(traces)>200:
+            del traces[:-200]
+
     def close_active_range(self,s,symbol):
         active=s.setdefault("active_range_by_symbol",{})
         range_id=active.pop(symbol,None)
@@ -221,6 +229,10 @@ class RangeManipulationPaper:
         if overlap_mean<0.35:quality_reasons.append("RANGE_CANDLE_OVERLAP_TOO_LOW")
         quality["quality_pass"]=not quality_reasons;diag["range_quality_reasons"]=quality_reasons
         if quality_reasons:
+            self.trace_decision(s,symbol,{"time":key,"event":"RANGE_REJECTED","stage":"RANGE_FILTER","status":"NO_SETUP",
+                "candle":{"open":n(last.open),"high":n(last.high),"low":n(last.low),"close":n(last.close)},
+                "range":{"high":hi,"low":lo,"width_pct":width*100,"quality":quality},
+                "rejection_reasons":list(quality_reasons)})
             self.close_active_range(s,symbol);s.setdefault("setup_by_symbol",{}).pop(symbol,None)
             diag["status"]="NO_SETUP";diag["rejection_reasons"]=quality_reasons;s["diagnostics"][symbol]=diag;self.save();return
         self.record_range(s,symbol,base,hi,lo,key)
@@ -270,6 +282,7 @@ class RangeManipulationPaper:
                 setups[symbol]=setup
         tolerance=max(step*1.25,price*0.0015)
         stage=setup.get("stage") if setup else "NO_MANIPULATION"
+        stage_before=stage
         # Stages are only advanced by candles occurring strictly after the sweep candle.
         if setup and n(key)>n(setup.get("sweep_time")):
             if stage=="MANIPULATION" and n(last.close)>level:
@@ -288,6 +301,18 @@ class RangeManipulationPaper:
         elif stage=="MANIPULATION":diag["rejection_reasons"].append("WAITING_FOR_CLOSE_ABOVE_POC")
         elif stage=="ABOVE_POC":diag["rejection_reasons"].append("WAITING_FOR_POC_RETEST")
         elif stage=="POC_RETEST":diag["rejection_reasons"].append("WAITING_FOR_POST_RETEST_BULLISH_CONFIRMATION")
+        trace_event="STAGE_"+stage if stage!=stage_before else "CANDLE_EVALUATED"
+        self.trace_decision(s,symbol,{"time":key,"event":trace_event,"stage":stage,"previous_stage":stage_before,
+            "status":"SETUP" if stage=="CONFIRMED" else "WAIT",
+            "candle":{"open":n(last.open),"high":n(last.high),"low":n(last.low),"close":n(last.close)},
+            "range":{"high":hi,"low":lo,"width_pct":width*100,"quality":quality},
+            "poc":level,"sweep_time":setup.get("sweep_time") if setup else None,
+            "reentry_time":setup.get("reentry_time") if setup else None,
+            "above_poc_time":setup.get("above_poc_time") if setup else None,
+            "retest_time":setup.get("retest_time") if setup else None,
+            "confirmation_time":setup.get("confirmation_time") if setup else None,
+            "rejection_reasons":list(diag["rejection_reasons"])})
+        diag["decision_trace"]=list(s.setdefault("decision_trace_by_symbol",{}).get(symbol,[])[-50:])
         diag["status"]="SETUP" if stage=="CONFIRMED" else "WAIT";s["diagnostics"][symbol]=diag
         if stage!="CONFIRMED":self.save();return
         # A confirmed setup is executable only on the candle that actually
@@ -298,6 +323,7 @@ class RangeManipulationPaper:
             setups.pop(symbol, None)
             diag["status"]="STALE_CONFIRMATION"
             diag["rejection_reasons"]=["CONFIRMATION_CANDLE_NOT_CURRENT_EVALUATION"]
+            self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"ENTRY_GATE","status":diag["status"],"rejection_reasons":list(diag["rejection_reasons"])})
             s["diagnostics"][symbol]=diag
             self.save()
             return
@@ -316,18 +342,26 @@ class RangeManipulationPaper:
         entryref=n(last.close);manipulation_low=n(setup["sweep_low"]);manipulation_high=n(last.high)
         stop=manipulation_low*(1.0-0.001);risk=entryref-stop
         if risk<=0 or risk/entryref>0.025:
-            diag["status"]="SKIP_RISK";diag["risk_pct"]=risk/entryref*100 if entryref else None;diag["rejection_reasons"]=["INVALID_OR_OVER_2_5_PERCENT_RISK"];self.save();return
+            diag["status"]="SKIP_RISK";diag["risk_pct"]=risk/entryref*100 if entryref else None;diag["rejection_reasons"]=["INVALID_OR_OVER_2_5_PERCENT_RISK"]
+            self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"RISK_GATE","status":diag["status"],"entry_reference":entryref,"stop":stop,"risk_pct":diag["risk_pct"],"rejection_reasons":list(diag["rejection_reasons"])})
+            self.save();return
         target=hi;reward=target-entryref
         if reward<=0 or reward/risk<1.0 or target<=entryref:
-            diag["status"]="SKIP_LOW_RR";diag["risk_pct"]=risk/entryref*100;diag["target_rr"]=reward/risk if risk else None;diag["rejection_reasons"]=["TARGET_OR_RR_INVALID"];self.save();return
+            diag["status"]="SKIP_LOW_RR";diag["risk_pct"]=risk/entryref*100;diag["target_rr"]=reward/risk if risk else None;diag["rejection_reasons"]=["TARGET_OR_RR_INVALID"]
+            self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"REWARD_RISK_GATE","status":diag["status"],"entry_reference":entryref,"stop":stop,"target":target,"risk_pct":diag["risk_pct"],"target_rr":diag["target_rr"],"rejection_reasons":list(diag["rejection_reasons"])})
+            self.save();return
         if len(s["positions"])>=self.max_positions or sum(p["notional"] for p in s["positions"])+self.size>self.max_exposure:
-            diag["status"]="SKIP_CAPACITY";diag["rejection_reasons"]=["POSITION_OR_EXPOSURE_LIMIT"];self.save();return
+            diag["status"]="SKIP_CAPACITY";diag["rejection_reasons"]=["POSITION_OR_EXPOSURE_LIMIT"]
+            self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"CAPACITY_GATE","status":diag["status"],"open_positions":len(s["positions"]),"exposure":sum(p["notional"] for p in s["positions"]),"rejection_reasons":list(diag["rejection_reasons"])})
+            self.save();return
         ex=execution(symbol,"BUY",self.size,entryref) or {};fill=n(ex.get("fill_price"),entryref);fee=n(ex.get("fee_rate"),0.00045);qty=self.size/fill
         p={"symbol":symbol,"side":"LONG","entry_price":fill,"entry_reference":entryref,"qty":qty,"notional":self.size,
           "entry_fee":qty*fill*fee,"fee_rate":fee,"stop":stop,"target":target,"manipulation_low":manipulation_low,
           "manipulation_high":manipulation_high,"target_basis":"OPPOSITE_RANGE_EXTREME","current_price":price,
           "entry_time":datetime.now().isoformat(),"entry_candle_time":key,"exit_reason":None,"entry_audit":audit}
-        s["positions"].append(p);setups.pop(symbol,None);diag["status"]="OPEN";diag["side"]="LONG";self.save()
+        s["positions"].append(p);setups.pop(symbol,None);diag["status"]="OPEN";diag["side"]="LONG"
+        self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_OPENED","stage":"ENTRY_EXECUTION","status":"OPEN","side":"LONG","entry_price":fill,"stop":stop,"target":target,"target_rr":reward/risk if risk else None})
+        self.save()
     def close(self,p,reference,reason,execution,exit_candle_time=None):
         s=self.load(); ex=execution(p["symbol"],"SELL",p["notional"],reference) or {}
         fill=n(ex.get("fill_price"),reference); fee=n(ex.get("fee_rate"),p["fee_rate"]); direction=1
