@@ -46,7 +46,7 @@ class RangeManipulationPaper:
         self.max_positions=int(max_positions); self.max_exposure=float(max_exposure); self.on_save=on_save
         self.lock=threading.RLock(); self.state=None
     def empty(self):
-        return {"engine_version":VERSION,"initial_balance":self.initial,"realized_pnl":0.0,"positions":[],"trades":[],"diagnostics":{},"last_evaluated_candle_by_symbol":{},"range_history":[],"active_range_by_symbol":{},"setup_by_symbol":{},"decision_trace_by_symbol":{},"updated_at":None
+        return {"engine_version":VERSION,"initial_balance":self.initial,"realized_pnl":0.0,"positions":[],"trades":[],"diagnostics":{},"last_evaluated_candle_by_symbol":{},"range_history":[],"active_range_by_symbol":{},"setup_by_symbol":{},"decision_trace_by_symbol":{},"updated_at":None}
     def load(self):
         with self.lock:
             if self.state is None:
