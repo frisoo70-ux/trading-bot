@@ -283,6 +283,27 @@ class RangeManipulationPaper:
         tolerance=max(step*1.25,price*0.0015)
         stage=setup.get("stage") if setup else "NO_MANIPULATION"
         stage_before=stage
+        # Bound setup lifetime and invalidate failed reclaims. This prevents an old
+        # sweep from remaining eligible after the market has structurally rejected it.
+        if setup:
+            sweep_time=str(setup.get("sweep_time"))
+            sweep_indices=[i for i,v in enumerate(df["time"].astype(str).tolist()) if v==sweep_time]
+            age_bars=(len(df)-1-sweep_indices[-1]) if sweep_indices else 0
+            invalid_reason=None
+            if age_bars>12:
+                invalid_reason="SETUP_EXPIRED_AFTER_12_CANDLES"
+            elif n(last.close)<lo-tolerance:
+                invalid_reason="CLOSE_BACK_BELOW_RANGE_LOW"
+            elif stage in ("ABOVE_POC","POC_RETEST") and n(last.close)<level-tolerance:
+                invalid_reason="CLOSE_BACK_BELOW_POC_TOLERANCE"
+            if invalid_reason:
+                self.trace_decision(s,symbol,{"time":key,"event":"SETUP_INVALIDATED","stage":stage,
+                    "status":"NO_SETUP","reason":invalid_reason,"candle":{"open":n(last.open),
+                    "high":n(last.high),"low":n(last.low),"close":n(last.close)},
+                    "range":{"high":hi,"low":lo},"poc":level,"sweep_time":sweep_time})
+                setups.pop(symbol,None)
+                setup=None
+                stage="NO_MANIPULATION"
         # Stages are only advanced by candles occurring strictly after the sweep candle.
         if setup and n(key)>n(setup.get("sweep_time")):
             if stage=="MANIPULATION" and n(last.close)>level:
@@ -301,6 +322,20 @@ class RangeManipulationPaper:
         elif stage=="MANIPULATION":diag["rejection_reasons"].append("WAITING_FOR_CLOSE_ABOVE_POC")
         elif stage=="ABOVE_POC":diag["rejection_reasons"].append("WAITING_FOR_POC_RETEST")
         elif stage=="POC_RETEST":diag["rejection_reasons"].append("WAITING_FOR_POST_RETEST_BULLISH_CONFIRMATION")
+        # Shadow audit only: identify strong continuation candles that bypass the
+        # strict POC retest. Never open a position from this experimental signal.
+        if setup and stage=="ABOVE_POC" and not setup.get("shadow_continuation_logged"):
+            candle_span=max(n(last.high)-n(last.low),1e-12)
+            body_ratio=max(0.0,n(last.close)-n(last.open))/candle_span
+            prior_high=max(n(x) for x in df.iloc[-4:-1]["high"].tolist()) if len(df)>=4 else float("inf")
+            impulse_threshold=max(step*1.5,price*0.002)
+            if n(last.close)>n(last.open) and body_ratio>=0.60 and n(last.close)>=prior_high and n(last.close)>=level+impulse_threshold:
+                setup["shadow_continuation_logged"]=True
+                self.trace_decision(s,symbol,{"time":key,"event":"SHADOW_CONTINUATION_CANDIDATE",
+                    "stage":stage,"status":"OBSERVE_ONLY","entry_reference":n(last.close),
+                    "poc":level,"range":{"high":hi,"low":lo},"sweep_low":setup.get("sweep_low"),
+                    "body_ratio":body_ratio,"prior_three_high":prior_high,
+                    "note":"No POC retest; shadow candidate only, not executable"})
         trace_event="STAGE_"+stage if stage!=stage_before else "CANDLE_EVALUATED"
         self.trace_decision(s,symbol,{"time":key,"event":trace_event,"stage":stage,"previous_stage":stage_before,
             "status":"SETUP" if stage=="CONFIRMED" else "WAIT",
