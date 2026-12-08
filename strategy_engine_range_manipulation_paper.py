@@ -25,6 +25,24 @@ def find_recent_sweep_reentry(candles, range_low, tolerance):
                 return sweep,reclaim
     return None
 
+def detect_range_breakout_candidate(candles, range_high, range_low, buffer_pct=0.001):
+    """Return a strict bullish breakout candidate; observation only, never an order."""
+    if candles is None or len(candles)<4 or range_high<=range_low:
+        return None
+    last=candles.iloc[-1]
+    span=max(n(last.get("high"))-n(last.get("low")),1e-12)
+    body_ratio=max(0.0,n(last.get("close"))-n(last.get("open")))/span
+    prior_high=max(n(v) for v in candles.iloc[-4:-1]["high"].tolist())
+    buffer=max(abs(n(last.get("close")))*buffer_pct,1e-12)
+    close=n(last.get("close"))
+    if close<=range_high+buffer or n(last.get("close"))<=n(last.get("open")):
+        return None
+    if body_ratio<0.55 or close<=prior_high:
+        return None
+    return {"entry_reference":close,"range_high":float(range_high),"range_low":float(range_low),
+            "breakout_buffer":buffer,"body_ratio":body_ratio,"prior_three_high":prior_high,
+            "stop_reference":float(range_high-buffer),"risk_pct":(close-(range_high-buffer))/close*100}
+
 def count_distinct_boundary_rejections(candles, level, tolerance, side, min_separation=4):
     """Count separated rejection events; consecutive candles in one reaction count once."""
     candidates=[]
@@ -229,10 +247,24 @@ class RangeManipulationPaper:
         if overlap_mean<0.35:quality_reasons.append("RANGE_CANDLE_OVERLAP_TOO_LOW")
         quality["quality_pass"]=not quality_reasons;diag["range_quality_reasons"]=quality_reasons
         if quality_reasons:
+            # Experimental shadow breakout: only observe a decisive close above a
+            # structurally defended range rejected for directional drift. This does
+            # not bypass the production entry sequence and never submits an order.
+            shadow=None
+            structural_only=set(quality_reasons).issubset({"RANGE_DIRECTIONAL_DRIFT_TOO_HIGH","RANGE_CANDLE_OVERLAP_TOO_LOW"})
+            if (structural_only and upper_defended_touches>=2 and lower_defended_touches>=2
+                    and 0.0015<=width<=0.05 and hi>lo):
+                shadow=detect_range_breakout_candidate(rows,hi,lo)
             self.trace_decision(s,symbol,{"time":key,"event":"RANGE_REJECTED","stage":"RANGE_FILTER","status":"NO_SETUP",
                 "candle":{"open":n(last.open),"high":n(last.high),"low":n(last.low),"close":n(last.close)},
                 "range":{"high":hi,"low":lo,"width_pct":width*100,"quality":quality},
                 "rejection_reasons":list(quality_reasons)})
+            if shadow:
+                shadow.update({"time":key,"event":"SHADOW_RANGE_BREAKOUT_CANDIDATE","stage":"BREAKOUT_SHADOW",
+                               "status":"OBSERVE_ONLY","symbol":symbol,
+                               "note":"Strict bullish close above defended range; no position opened"})
+                self.trace_decision(s,symbol,shadow)
+                diag["shadow_breakout_candidate"]=shadow
             self.close_active_range(s,symbol);s.setdefault("setup_by_symbol",{}).pop(symbol,None)
             diag["status"]="NO_SETUP";diag["rejection_reasons"]=quality_reasons;s["diagnostics"][symbol]=diag;self.save();return
         self.record_range(s,symbol,base,hi,lo,key)
