@@ -1,7 +1,7 @@
 import tempfile, unittest
 from pathlib import Path
 import pandas as pd
-from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry, count_distinct_boundary_rejections
+from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry, count_distinct_boundary_rejections, detect_range_breakout_candidate
 
 def execution(symbol, side, notional, reference):
     assert side == "BUY" or side == "SELL"
@@ -14,6 +14,28 @@ class RangeManipPaperTests(unittest.TestCase):
 
     def frame(self, price):
         return pd.DataFrame([{"time":i,"open":price,"high":price+1,"low":price-1,"close":price,"volume":10} for i in range(30)])
+
+
+    def test_detects_strict_bullish_range_breakout_as_shadow_candidate(self):
+        rows=pd.DataFrame([
+            {"open":59.0,"high":59.2,"low":58.9,"close":59.1},
+            {"open":59.1,"high":59.3,"low":59.0,"close":59.2},
+            {"open":59.2,"high":59.4,"low":59.1,"close":59.3},
+            {"open":59.4,"high":60.0,"low":59.35,"close":59.95},
+        ])
+        candidate=detect_range_breakout_candidate(rows,59.5,58.8)
+        self.assertIsNotNone(candidate)
+        self.assertAlmostEqual(candidate["entry_reference"],59.95)
+        self.assertGreater(candidate["risk_pct"],0)
+
+    def test_rejects_weak_or_unconfirmed_range_breakout(self):
+        rows=pd.DataFrame([
+            {"open":59.0,"high":59.2,"low":58.9,"close":59.1},
+            {"open":59.1,"high":59.3,"low":59.0,"close":59.2},
+            {"open":59.2,"high":59.4,"low":59.1,"close":59.3},
+            {"open":59.4,"high":59.8,"low":59.3,"close":59.55},
+        ])
+        self.assertIsNone(detect_range_breakout_candidate(rows,59.5,58.8))
 
     def test_directional_base_is_rejected_as_not_a_consolidation(self):
         e=self.make_engine()
