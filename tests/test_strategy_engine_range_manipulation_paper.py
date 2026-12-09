@@ -151,7 +151,7 @@ class RangeManipPaperTests(unittest.TestCase):
         separated=pd.DataFrame([{"time":(i+2)*300000,"high":110.0,"low":106.0} for i in range(20)])
         e.record_range(s,"SOL",separated,110.0,106.0,22*300000)
         self.assertEqual(len(s["range_history"]),2)
-        self.assertEqual(s["range_history"][0]["status"],"CLOSED")
+        self.assertEqual(s["range_history"][0]["status"],"RECENT")
         self.assertEqual(s["range_history"][1]["status"],"ACTIVE")
         self.tmp.cleanup()
 
