@@ -3138,6 +3138,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 except (TypeError,ValueError): pass
             for label,field,color in (("SWEEP","sweep_time","#ef4444"),("RECLAIM / POC","above_poc_time","#06b6d4"),("RETEST","retest_time","#f59e0b"),("CONFIRM","confirmation_time","#22c55e")):
                 add_event(diagnostics.get(field),diagnostics.get("sweep_low") if field=="sweep_time" else diagnostics.get("volume_level"),label,color)
+            # Collapse overlapping range rectangles into one structural zone.
+            merged=[]
+            for item in sorted(ranges,key=lambda x:x["start"]):
+                match=None
+                for existing in merged:
+                    overlap=max(0.0,min(existing["high"],item["high"])-max(existing["low"],item["low"]))
+                    ratio=overlap/max(min(existing["high"]-existing["low"],item["high"]-item["low"]),1e-12)
+                    if ratio>=0.35:
+                        match=existing
+                        break
+                if match is None:
+                    merged.append(dict(item))
+                else:
+                    match["high"]=max(match["high"],item["high"])
+                    match["low"]=min(match["low"],item["low"])
+                    match["start"]=min(match["start"],item["start"])
+                    match["end"]=max(match["end"],item["end"])
+                    match["samples"]=int(match.get("samples",1))+int(item.get("samples",1))
+            ranges=merged
+            # Keep one POC marker per price cluster; retain the latest observation.
+            unique_pocs=[]
+            for item in sorted(pocs,key=lambda x:x["time"]):
+                near=next((x for x in unique_pocs if abs(x["price"]-item["price"])/max(abs(x["price"]),1e-12)<=0.001),None)
+                if near is None:
+                    unique_pocs.append(dict(item))
+                elif item["time"]>=near["time"]:
+                    near.update(item)
+            pocs=unique_pocs
             ranges.sort(key=lambda item: item["start"])
             entries.sort(key=lambda item: item["time"])
             pocs.sort(key=lambda item: item["time"])
