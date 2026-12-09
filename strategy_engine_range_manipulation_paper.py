@@ -102,7 +102,7 @@ class RangeManipulationPaper:
         if range_id:
             for item in s.setdefault("range_history",[]):
                 if item.get("id")==range_id:
-                    item["status"]="CLOSED"
+                    item["status"]="RECENT"
                     break
     def record_range(self,s,symbol,base,hi,lo,ct):
         """Persist a consolidated range episode for chart audit only; never affects entries."""
