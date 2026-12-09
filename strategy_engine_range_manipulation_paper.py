@@ -117,7 +117,10 @@ class RangeManipulationPaper:
         # Consolidate nearby, overlapping accumulation windows for chart history only.
         current_id=active.get(symbol)
         current=next((x for x in history if x.get("id")==current_id),None) if current_id else None
-        candidates=[x for x in history if x.get("symbol")==symbol and x.get("status")=="ACTIVE"]
+        retention_ms=48*60*60*1000
+        candidates=[x for x in history if x.get("symbol")==symbol
+                    and x.get("status") in ("ACTIVE","RECENT")
+                    and 0 <= eval_ms-int(n(x.get("last_seen_eval",x.get("end",0)))) <= retention_ms]
         if current and current not in candidates:
             candidates.append(current)
         chosen=None
@@ -128,8 +131,8 @@ class RangeManipulationPaper:
             denominator=max(1e-12,min(previous_high-previous_low,hi-lo))
             overlap_ratio=overlap/denominator
             gap=eval_ms-previous_eval
-            # 30-minute temporal proximity + 35% overlap avoids merging unrelated zones.
-            if 0<=gap<=1800000 and overlap_ratio>=0.35:
+            # Keep one structural zone across up to 48h when price envelopes overlap.
+            if 0<=gap<=retention_ms and overlap_ratio>=0.35:
                 chosen=item
                 break
         if chosen:
@@ -144,7 +147,7 @@ class RangeManipulationPaper:
             active[symbol]=chosen.get("id")
             return
         if current:
-            current["status"]="CLOSED"
+            current["status"]="RECENT"
         range_id=f"{symbol}:{start_ms}:{eval_ms}"
         history.append({"id":range_id,"symbol":symbol,"start":start_ms,"end":end_ms,
                         "high":float(hi),"low":float(lo),"last_seen_eval":eval_ms,
@@ -289,6 +292,22 @@ class RangeManipulationPaper:
             typ=(n(row.high)+n(row.low)+n(row.close))/3; ix=max(0,min(bins-1,int((typ-lo)/max(step,1e-12))))
             vp[ix]+=n(row.volume)
         level=lo+(vp.index(max(vp))+0.5)*step if step>0 else (hi+lo)/2
+        # Reuse an older POC only if its retained range overlaps this validated structure.
+        now_ms=int(float(base.iloc[-1)["time"]))
+        prior=[]
+        for item in s.setdefault("range_history",[]):
+            if item.get("symbol")!=symbol or item.get("id")==s.setdefault("active_range_by_symbol",{}).get(symbol):
+                continue
+            age=now_ms-int(n(item.get("last_seen_eval",item.get("end",0))))
+            old_poc=n(item.get("poc")); old_hi=n(item.get("high")); old_lo=n(item.get("low"))
+            if age<0 or age>48*60*60*1000 or old_poc<=0 or old_hi<=old_lo:
+                continue
+            overlap=max(0.0,min(hi,old_hi)-max(lo,old_lo))/max(min(hi-lo,old_hi-old_lo),1e-12)
+            if overlap>=0.35 and lo<=old_poc<=hi:
+                prior.append((age,old_poc,item))
+        if prior:
+            age,level,source=min(prior,key=lambda x:x[0])
+            diag["historical_poc_reference"]={"price":float(level),"source_range_id":source.get("id"),"age_hours":age/3600000}
         # Persist the POC with its validated range so the chart does not depend
         # solely on the transient per-symbol diagnostics snapshot.
         active_range_id=s.setdefault("active_range_by_symbol",{}).get(symbol)
