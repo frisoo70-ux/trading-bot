@@ -293,7 +293,7 @@ class RangeManipulationPaper:
             vp[ix]+=n(row.volume)
         level=lo+(vp.index(max(vp))+0.5)*step if step>0 else (hi+lo)/2
         # Reuse an older POC only if its retained range overlaps this validated structure.
-        now_ms=int(float(base.iloc[-1)["time"]))
+        now_ms=int(float(base.iloc[-1]["time"]))
         prior=[]
         for item in s.setdefault("range_history",[]):
             if item.get("symbol")!=symbol or item.get("id")==s.setdefault("active_range_by_symbol",{}).get(symbol):
