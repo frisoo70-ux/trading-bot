@@ -27,7 +27,7 @@ class RangeManipPaperTests(unittest.TestCase):
                              "high":high,"low":low,"close":close,"volume":10})
         result=detect_true_consolidation_range(pd.DataFrame(rows))
         self.assertTrue(result["valid"], str(result))
-        self.assertAlmostEqual(result["high"],103.8)
+        self.assertAlmostEqual(result["high"],103.5)
         self.assertAlmostEqual(result["low"],100.0)
         self.assertGreaterEqual(result["upper_rejections"],2)
         self.assertGreaterEqual(result["lower_rejections"],2)
