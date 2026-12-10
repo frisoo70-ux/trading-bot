@@ -58,6 +58,82 @@ def count_distinct_boundary_rejections(candles, level, tolerance, side, min_sepa
                 candidates.append(i)
     return len(candidates)
 
+def detect_true_consolidation_range(candles):
+    """Strict structural range detector for shadow observation; never creates trades."""
+    rejected = []
+    if candles is None or len(candles) < 18:
+        return {"valid": False, "rejection_reasons": ["INSUFFICIENT_CANDLES"]}
+    required = ("high", "low", "close")
+    if any(column not in candles.columns for column in required):
+        return {"valid": False, "rejection_reasons": ["MISSING_OHLC_FIELDS"]}
+    spans = [max(0.0, n(row.high)-n(row.low)) for _, row in candles.iterrows()]
+    median_span = sorted(spans)[len(spans)//2] if spans else 0.0
+    tolerance = max(median_span*0.85, n(candles.close.mean())*0.0005)
+    upper_pivots, lower_pivots = [], []
+    for i in range(2, len(candles)-2):
+        highs = [n(candles.iloc[j].high) for j in range(i-2, i+3)]
+        lows = [n(candles.iloc[j].low) for j in range(i-2, i+3)]
+        if highs[2] >= max(highs) and highs.count(highs[2]) == 1:
+            upper_pivots.append(highs[2])
+        if lows[2] <= min(lows) and lows.count(lows[2]) == 1:
+            lower_pivots.append(lows[2])
+    def clusters(values):
+        groups = []
+        for value in sorted(values):
+            if not groups or value-sum(groups[-1])/len(groups[-1]) > tolerance:
+                groups.append([value])
+            else:
+                groups[-1].append(value)
+        return groups
+    upper_groups, lower_groups = clusters(upper_pivots), clusters(lower_pivots)
+    def rejection_count(group, side):
+        if not group:
+            return 0
+        center = sum(group)/len(group)
+        return count_distinct_boundary_rejections(candles, center, tolerance, side, 4)
+    upper = max(upper_groups, key=lambda g:(rejection_count(g,"upper"),len(g),sum(g)/len(g))) if upper_groups else []
+    lower = max(lower_groups, key=lambda g:(rejection_count(g,"lower"),len(g),-sum(g)/len(g))) if lower_groups else []
+    high = sum(upper)/len(upper) if upper else 0.0
+    low = sum(lower)/len(lower) if lower else 0.0
+    upper_rejections, lower_rejections = rejection_count(upper,"upper"), rejection_count(lower,"lower")
+    width = (high-low)/max((high+low)/2,1e-12) if high>low>0 else 0.0
+    if not upper: rejected.append("NO_UPPER_BOUNDARY_CLUSTER")
+    if not lower: rejected.append("NO_LOWER_BOUNDARY_CLUSTER")
+    if upper_rejections < 2: rejected.append("UPPER_BOUNDARY_NOT_REJECTED_TWICE")
+    if lower_rejections < 2: rejected.append("LOWER_BOUNDARY_NOT_REJECTED_TWICE")
+    if not 0.0015 <= width <= 0.05: rejected.append("RANGE_WIDTH_OUTSIDE_LIMITS")
+    if high > low:
+        closes = [n(v) for v in candles.close.tolist()]
+        band = (high-low)*0.05
+        inside_ratio = sum(low-band <= value <= high+band for value in closes)/len(closes)
+        x = list(range(len(closes))); xm=sum(x)/len(x); ym=sum(closes)/len(closes)
+        denom=sum((v-xm)**2 for v in x) or 1.0
+        slope=sum((v-xm)*(y-ym) for v,y in zip(x,closes))/denom
+        drift = abs(slope*(len(closes)-1))/(high-low)
+        lower_zone, upper_zone = low+(high-low)*0.30, high-(high-low)*0.30
+        visits=[]
+        for value in closes:
+            zone = "LOWER" if value <= lower_zone else ("UPPER" if value >= upper_zone else None)
+            if zone and (not visits or visits[-1] != zone):
+                visits.append(zone)
+        transitions=sum(1 for a,b in zip(visits,visits[1:]) if a != b)
+        lower_visits, upper_visits = visits.count("LOWER"), visits.count("UPPER")
+    else:
+        inside_ratio, drift, transitions, lower_visits, upper_visits = 0.0, 1.0, 0, 0, 0
+    if inside_ratio < 0.85: rejected.append("CLOSES_NOT_CONFINED_TO_RANGE")
+    if drift > 0.20: rejected.append("BOUNDARIES_NOT_HORIZONTAL")
+    if transitions < 3 or lower_visits < 2 or upper_visits < 2:
+        rejected.append("INSUFFICIENT_ALTERNATING_SWINGS")
+    return {
+        "valid": not rejected, "high": high, "low": low, "width_pct": width*100,
+        "upper_rejections": upper_rejections, "lower_rejections": lower_rejections,
+        "inside_close_ratio": inside_ratio, "normalized_drift": drift,
+        "alternating_swings": transitions, "lower_zone_visits": lower_visits,
+        "upper_zone_visits": upper_visits, "lookback_candles": len(candles),
+        "rejection_reasons": rejected,
+        "method": "shadow_true_range_v1",
+    }
+
 class RangeManipulationPaper:
     def __init__(self,path,initial_balance=1000,trade_size=100,max_positions=5,max_exposure=500,on_save=None):
         self.path=Path(path); self.initial=float(initial_balance); self.size=float(trade_size)
@@ -183,7 +259,7 @@ class RangeManipulationPaper:
         if len(df)<needed:return
         rows=df.tail(needed).copy()
         base=rows.iloc[:adaptive_len]; recent=rows.iloc[-6:-1]; last=rows.iloc[-1]
-        # Multi-scale structure detection: use defended pivot zones, then validate
+        # Strict independent detector runs in shadow mode; it cannot change entries or orders.\n        shadow_range = detect_true_consolidation_range(base)\n        # Multi-scale structure detection: use defended pivot zones, then validate
         # them against repeated candle touches. A single clean pivot may define an
         # edge when several candles defend the same price area.
         candle_spans=[max(n(r.high)-n(r.low),0.0) for _,r in base.iterrows()]
@@ -221,6 +297,12 @@ class RangeManipulationPaper:
         lower_defended_touches=touch_count(lower_cluster,"lower") if lower_cluster else 0
         width=(hi-lo)/max((hi+lo)/2,1e-12) if hi>lo>0 else 0.0
         diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio},"range_detection":{"method":"5-candle swing pivots + at least 2 distinct upper/lower rejection events","cluster_tolerance":cluster_tol,"upper_pivot_cluster":upper_cluster,"lower_pivot_cluster":lower_cluster,"upper_pivot_count":len(upper_cluster),"lower_pivot_count":len(lower_cluster),"upper_defended_touches":upper_defended_touches,"lower_defended_touches":lower_defended_touches,"min_distinct_rejections_per_boundary":2,"rejection_event_min_separation_candles":4,"lookback_mode":"extended_adaptive_up_to_60"}}
+        diag["shadow_true_range"] = shadow_range
+        if shadow_range.get("valid"):
+            shadow_range_event = {"time":key,"event":"SHADOW_TRUE_RANGE_CANDIDATE","stage":"RANGE_OBSERVATION",
+                "status":"OBSERVE_ONLY","symbol":symbol,"range":{"high":shadow_range["high"],"low":shadow_range["low"]},
+                "metrics":{k:shadow_range[k] for k in ("upper_rejections","lower_rejections","inside_close_ratio","normalized_drift","alternating_swings")}}
+            self.trace_decision(s,symbol,shadow_range_event)
         quality_reasons=[]
         if not upper_cluster: quality_reasons.append("NO_DEFENDED_UPPER_PIVOT_CLUSTER")
         if not lower_cluster: quality_reasons.append("NO_DEFENDED_LOWER_PIVOT_CLUSTER")
