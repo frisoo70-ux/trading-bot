@@ -3111,12 +3111,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     entry_price = None
                 if entry_time is not None and entry_price is not None:
                     entries.append({"time": entry_time // 1000, "price": entry_price})
-                    vp = (audit.get("volume_profile") or {}).get("level")
-                    try:
-                        vp = float(vp)
-                        pocs.append({"time": entry_time // 1000, "price": vp})
-                    except (TypeError, ValueError):
-                        pass
+                    # Le POC d'audit appartient à l'entrée historique, pas au range
+                    # structurel actuellement affiché. On conserve l'entrée, sans
+                    # injecter ce niveau dans la couche des POC de ranges.
                 exit_time = chart_time_ms(record.get("exit_candle_time"))
                 try:
                     exit_price = float(record.get("exit_price"))
@@ -3157,14 +3154,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     match["end"]=max(match["end"],item["end"])
                     match["samples"]=int(match.get("samples",1))+int(item.get("samples",1))
             ranges=merged
-            # Keep one POC marker per price cluster; retain the latest observation.
+            # One structural range = one structural POC.
+            # First merge overlapping rectangles, then keep only the freshest
+            # validated POC that belongs to each resulting rectangle. Historical
+            # entry-audit POCs are intentionally excluded from this layer.
             unique_pocs=[]
-            for item in sorted(pocs,key=lambda x:x["time"]):
-                near=next((x for x in unique_pocs if abs(x["price"]-item["price"])/max(abs(x["price"]),1e-12)<=0.001),None)
-                if near is None:
-                    unique_pocs.append(dict(item))
-                elif item["time"]>=near["time"]:
-                    near.update(item)
+            for zone in ranges:
+                candidates=[
+                    item for item in pocs
+                    if zone["low"] <= item["price"] <= zone["high"]
+                    and zone["start"] <= item["time"] <= zone["end"]
+                ]
+                if candidates:
+                    chosen=max(candidates,key=lambda item:item["time"])
+                    unique_pocs.append({
+                        "time": chosen["time"],
+                        "price": chosen["price"],
+                        "kind": "DETECTED_RANGE",
+                    })
             pocs=unique_pocs
             ranges.sort(key=lambda item: item["start"])
             entries.sort(key=lambda item: item["time"])
