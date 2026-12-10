@@ -91,8 +91,15 @@ def detect_true_consolidation_range(candles):
             return 0
         center = sum(group)/len(group)
         return count_distinct_boundary_rejections(candles, center, tolerance, side, 4)
-    upper = max(upper_groups, key=lambda g:(rejection_count(g,"upper"),len(g),sum(g)/len(g))) if upper_groups else []
-    lower = max(lower_groups, key=lambda g:(rejection_count(g,"lower"),len(g),-sum(g)/len(g))) if lower_groups else []
+    # A boundary is eligible only when its own pivot cluster has at least
+    # two separated rejection events. Prefer the outer defended boundaries;
+    # interior price levels must not become the range edges.
+    defended_upper = [g for g in upper_groups if rejection_count(g,"upper") >= 2]
+    defended_lower = [g for g in lower_groups if rejection_count(g,"lower") >= 2]
+    upper = max(defended_upper, key=lambda g:sum(g)/len(g)) if defended_upper else (
+        max(upper_groups, key=lambda g:(rejection_count(g,"upper"),len(g),sum(g)/len(g))) if upper_groups else [])
+    lower = min(defended_lower, key=lambda g:sum(g)/len(g)) if defended_lower else (
+        max(lower_groups, key=lambda g:(rejection_count(g,"lower"),len(g),-sum(g)/len(g))) if lower_groups else [])
     high = sum(upper)/len(upper) if upper else 0.0
     low = sum(lower)/len(lower) if lower else 0.0
     upper_rejections, lower_rejections = rejection_count(upper,"upper"), rejection_count(lower,"lower")
