@@ -2808,6 +2808,16 @@ function rangeDrawOverlay(){
   if(x==null)return;
   els.push('<line x1="'+Math.max(0,x-18)+'" y1="'+y+'" x2="'+Math.min(w,x+18)+'" y2="'+y+'" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 2"/><circle cx="'+x+'" cy="'+y+'" r="7" fill="#f59e0b" stroke="#fef3c7" stroke-width="2"><title>POC '+String(p.price)+'</title></circle>');
  });
+ const sig=rangeOverlayState.longSignal;
+ if(sig&&rangeChartCandles.length){
+  const last=rangeChartCandles[rangeChartCandles.length-1],x0=xAt(Math.floor(Number(last.time)/1000)),y0=yAt(Number(last.close));
+  if(x0!=null&&y0!=null){
+   const pct=Math.max(0,Math.min(100,Number(sig.score_pct)||0)),bw=116,bh=30;
+   const bx=Math.min(Math.max(4,x0+14),Math.max(4,w-bw-4)),by=Math.max(8,Math.min(h-bh-8,y0-bh/2));
+   const fill=pct>=80?'#166534':pct>=50?'#854d0e':'#334155',stroke=pct>=80?'#4ade80':pct>=50?'#fbbf24':'#94a3b8';
+   els.push('<rect x="'+bx+'" y="'+by+'" width="'+bw+'" height="'+bh+'" rx="7" fill="'+fill+'" fill-opacity=".96" stroke="'+stroke+'" stroke-width="1.5"><title>Indice de progression non calibré · étape '+String(sig.stage||'')+'</title></rect><text x="'+(bx+bw/2)+'" y="'+(by+20)+'" text-anchor="middle" fill="#fff" font-size="13" font-weight="bold">LONG '+pct+'%</text>');
+  }
+ }
  (rangeOverlayState.exits||[]).forEach(p=>{
   const x=xAt(p.time),y=yAt(p.price);if(x==null||y==null)return;
   els.push('<circle cx="'+x+'" cy="'+y+'" r="5" fill="#f472b6" stroke="#fce7f3" stroke-width="1.5"><title>Sortie '+String(p.reason||'')+' '+String(p.price)+'</title></circle>');
@@ -2831,7 +2841,7 @@ function rangeApplyPayload(d,mode){
  rangeChartCandles=mode==='older'?rangeMergeCandles(d.candles,rangeChartCandles):rangeMergeCandles(rangeChartCandles,d.candles);
  rangeOldestTime=rangeChartCandles.length?Math.floor(Number(rangeChartCandles[0].time)/1000):null;
  if(mode==='older'&&(!d.candles||d.candles.length<450))rangeHasMore=false;
- rangeOverlayState={ranges:d.ranges||[],entries:d.entries||[],pocs:d.pocs||[],exits:d.exits||[],events:d.events||[]};
+ rangeOverlayState={ranges:d.ranges||[],entries:d.entries||[],pocs:d.pocs||[],exits:d.exits||[],events:d.events||[],longSignal:d.long_signal||null};
  rangeCandleSeries.setData(rangeChartCandles.map(b=>({time:Math.floor(Number(b.time)/1000),open:Number(b.open),high:Number(b.high),low:Number(b.low),close:Number(b.close)})));
  if(mode==='older'&&oldRange&&rangeChartCandles.length>oldCount){
   const added=rangeChartCandles.length-oldCount;
@@ -2942,7 +2952,7 @@ table('postTrade',[
 document.getElementById('logs').textContent=(d.log_history||[]).slice(-80).join('\n')}
 async function loadPaper(){try{const r=await fetch("/api/paper"+window.location.search);const p=await r.json();document.getElementById("paperBalance").textContent=fmt(p.equity,2)+" USDC";document.getElementById("paperPnl").innerHTML=`<span class="${cls(p.realized_pnl)}">${fmt(p.realized_pnl,4)} USDC</span>`;document.getElementById("paperWinrate").textContent=fmt(p.winrate,1)+"%";document.getElementById("paperTrades").textContent=p.trades;const feeStatus=(p.fee_source||"INCONNU").includes("HYPERLIQUID")?"compte Hyperliquid":"secours (non personnalisé)";document.getElementById("paperCosts").textContent=`Frais taker : ${fmt((p.fee_rate||0)*100,4)}% · ${feeStatus} · Slippage : carnet L2 (secours si indisponible) · Funding perp non simulé`;const positions=p.positions||[];document.getElementById("paperPosition").textContent=positions.length?("PAPER · "+positions.length+"/"+p.max_positions+" positions · exposition "+fmt(p.open_notional,2)+" USDC · levier "+fmt(p.leverage,1)+"×\n"+positions.map(q=>q.side+" · "+q.symbol+" · "+q.mode+" | Entrée "+fmt(q.entry_price,6)+" | Prix "+fmt(q.current_price,6)+" | PnL latent "+fmt(q.unrealized_pnl,4)+" USDC | SL "+fmt(q.stop,6)+" | TP "+fmt(q.tp1||q.target,6)).join("\n")):"Aucune position simulée.";table("paperTradesTable",[{label:"Date",key:"date"},{label:"Coin",key:"symbol"},{label:"Mode",key:"mode"},{label:"Sens",key:"side"},{label:"PnL net",get:r=>fmt(r.net_pnl,4)+" USDC",cls:v=>cls(v)},{label:"Frais",get:r=>fmt(r.fees,4)+" USDC"},{label:"Sortie",key:"exit_reason"}],p.recent_trades||[]);}catch(e){}}
 async function loadRangeManipPaper(){try{const r=await fetch("/api/paper_range_manipulation"+window.location.search);const p=await r.json();document.getElementById("rangeManipEquity").textContent=fmt(p.equity,2)+" USDC";document.getElementById("rangeManipPnl").textContent=fmt(p.realized_pnl,4)+" USDC";document.getElementById("rangeManipWinrate").textContent=fmt(p.winrate,1)+"%";document.getElementById("rangeManipTrades").textContent=p.closed_trades;document.getElementById("rangeManipPF").textContent=p.profit_factor===null?"∞":fmt(p.profit_factor,2);document.getElementById("rangeManipOpen").textContent=p.open_positions+"/"+p.max_positions;document.getElementById("rangeManipPositions").textContent=(p.positions||[]).map(q=>q.side+" · "+q.symbol+" · entrée "+fmt(q.entry_price,6)+" · prix "+fmt(q.current_price,6)+" · PnL latent "+fmt(q.unrealized_pnl,4)+" · SL "+fmt(q.stop,6)+" · TP "+fmt(q.target,6)).join("\\n")||"Aucune position ouverte.";document.getElementById("rangeManipDiagnostics").textContent="Diagnostics : "+Object.entries(p.diagnostics||{}).map(([s,d])=>s+" · "+d.status+" · range "+fmt(d.range_pct,2)+"% · VP "+fmt(d.volume_level,6)).join(" | ")||"en attente.";table("rangeManipTradesTable",[{label:"Date",key:"entry_time"},{label:"Coin",key:"symbol"},{label:"Sens",key:"side"},{label:"PnL net",get:r=>fmt(r.net_pnl,4)+" USDC",cls:v=>cls(v)},{label:"Sortie",key:"exit_reason"}],p.recent_trades||[]);}catch(e){}}
-load();loadPaper();loadRangeManipPaper();loadRangeChart();setInterval(load,10000);setInterval(loadPaper,5000);setInterval(loadRangeManipPaper,5000);setInterval(loadChart,60000);
+load();loadPaper();loadRangeManipPaper();loadRangeChart();setInterval(load,10000);setInterval(loadPaper,5000);setInterval(loadRangeManipPaper,5000);setInterval(loadRangeChart,30000);setInterval(loadChart,60000);
 </script>
 </body></html>"""
 
@@ -3186,6 +3196,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "ranges": ranges,
                 "entries": entries,
                 "pocs": pocs,
+                "long_signal": {
+                    "score_pct": max(0, min(100, int(float(diagnostics.get("long_trigger_score_pct", 0) or 0)))),
+                    "stage": str(diagnostics.get("long_trigger_stage") or diagnostics.get("setup_stage") or "NO_VALID_RANGE"),
+                    "label": str(diagnostics.get("long_trigger_score_label") or "Indice de progression non calibré"),
+                    "last_candle": diagnostics.get("last_candle"),
+                },
                 "exits": exits,
                 "has_more": len(candles) >= 450,
                 "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
