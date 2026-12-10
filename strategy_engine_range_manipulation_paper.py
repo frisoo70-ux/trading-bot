@@ -259,7 +259,9 @@ class RangeManipulationPaper:
         if len(df)<needed:return
         rows=df.tail(needed).copy()
         base=rows.iloc[:adaptive_len]; recent=rows.iloc[-6:-1]; last=rows.iloc[-1]
-        # Strict independent detector runs in shadow mode; it cannot change entries or orders.\n        shadow_range = detect_true_consolidation_range(base)\n        # Multi-scale structure detection: use defended pivot zones, then validate
+        # Strict independent detector runs in shadow mode; it cannot change entries or orders.
+        shadow_range = detect_true_consolidation_range(base)
+        # Multi-scale structure detection: use defended pivot zones, then validate
         # them against repeated candle touches. A single clean pivot may define an
         # edge when several candles defend the same price area.
         candle_spans=[max(n(r.high)-n(r.low),0.0) for _,r in base.iterrows()]
