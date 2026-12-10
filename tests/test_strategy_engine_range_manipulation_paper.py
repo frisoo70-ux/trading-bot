@@ -1,7 +1,7 @@
 import tempfile, unittest
 from pathlib import Path
 import pandas as pd
-from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry, count_distinct_boundary_rejections, detect_range_breakout_candidate
+from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry, count_distinct_boundary_rejections, detect_range_breakout_candidate, detect_true_consolidation_range
 
 def execution(symbol, side, notional, reference):
     assert side == "BUY" or side == "SELL"
@@ -15,6 +15,37 @@ class RangeManipPaperTests(unittest.TestCase):
     def frame(self, price):
         return pd.DataFrame([{"time":i,"open":price,"high":price+1,"low":price-1,"close":price,"volume":10} for i in range(30)])
 
+
+    def test_shadow_detector_accepts_genuine_sideways_range(self):
+        closes=[104,107,108.8,106,103,101.2,103,106,107.5]
+        rows=[]
+        for cycle in range(4):
+            for j,close in enumerate(closes):
+                high=110.0 if j==2 else close+0.5
+                low=100.0 if j==5 else close-0.5
+                rows.append({"time":(cycle*len(closes)+j)*300000,"open":close-0.1,
+                             "high":high,"low":low,"close":close,"volume":10})
+        result=detect_true_consolidation_range(pd.DataFrame(rows))
+        self.assertTrue(result["valid"], result["rejection_reasons"])
+        self.assertAlmostEqual(result["high"],110.0)
+        self.assertAlmostEqual(result["low"],100.0)
+        self.assertGreaterEqual(result["upper_rejections"],2)
+        self.assertGreaterEqual(result["lower_rejections"],2)
+        self.assertGreaterEqual(result["alternating_swings"],3)
+
+    def test_shadow_detector_rejects_directional_pause_and_levels_without_swings(self):
+        rows=[]
+        for i in range(36):
+            close=100.0+i*0.12
+            rows.append({"time":i*300000,"open":close-0.05,"high":close+0.5,
+                         "low":close-0.5,"close":close,"volume":10})
+        result=detect_true_consolidation_range(pd.DataFrame(rows))
+        self.assertFalse(result["valid"])
+        self.assertTrue(
+            {"BOUNDARIES_NOT_HORIZONTAL","INSUFFICIENT_ALTERNATING_SWINGS",
+             "CLOSES_NOT_CONFINED_TO_RANGE"}.intersection(result["rejection_reasons"]),
+            result
+        )
 
     def test_detects_strict_bullish_range_breakout_as_shadow_candidate(self):
         rows=pd.DataFrame([
