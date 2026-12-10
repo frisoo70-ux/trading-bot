@@ -26,7 +26,7 @@ class RangeManipPaperTests(unittest.TestCase):
                 rows.append({"time":(cycle*len(closes)+j)*300000,"open":close-0.1,
                              "high":high,"low":low,"close":close,"volume":10})
         result=detect_true_consolidation_range(pd.DataFrame(rows))
-        self.assertTrue(result["valid"], result["rejection_reasons"])
+        self.assertTrue(result["valid"], str(result))
         self.assertAlmostEqual(result["high"],103.8)
         self.assertAlmostEqual(result["low"],100.0)
         self.assertGreaterEqual(result["upper_rejections"],2)
