@@ -17,17 +17,17 @@ class RangeManipPaperTests(unittest.TestCase):
 
 
     def test_shadow_detector_accepts_genuine_sideways_range(self):
-        closes=[104,107,108.8,106,103,101.2,103,106,107.5]
+        closes=[101.8,102.5,102.8,102.2,101.4,100.9,101.4,102.2,102.6]
         rows=[]
         for cycle in range(4):
             for j,close in enumerate(closes):
-                high=110.0 if j==2 else close+0.5
+                high=103.8 if j==2 else close+0.5
                 low=100.0 if j==5 else close-0.5
                 rows.append({"time":(cycle*len(closes)+j)*300000,"open":close-0.1,
                              "high":high,"low":low,"close":close,"volume":10})
         result=detect_true_consolidation_range(pd.DataFrame(rows))
         self.assertTrue(result["valid"], result["rejection_reasons"])
-        self.assertAlmostEqual(result["high"],110.0)
+        self.assertAlmostEqual(result["high"],103.8)
         self.assertAlmostEqual(result["low"],100.0)
         self.assertGreaterEqual(result["upper_rejections"],2)
         self.assertGreaterEqual(result["lower_rejections"],2)
