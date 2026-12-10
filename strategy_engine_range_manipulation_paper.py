@@ -459,10 +459,10 @@ class RangeManipulationPaper:
                 setup["stage"]="CONFIRMED";setup["confirmation_time"]=key;stage="CONFIRMED"
         diag["range_window_candles"]=[{"time":str(r["time"]),"open":n(r["open"]),"high":n(r["high"]),"low":n(r["low"]),"close":n(r["close"]),"volume":n(r["volume"])} for _,r in base.iterrows()]
         long_stage_scores={"NO_MANIPULATION":15,"MANIPULATION":35,"ABOVE_POC":55,"POC_RETEST":80,"CONFIRMED":100}
-         diag["long_trigger_score_pct"]=long_stage_scores.get(stage,15)
-         diag["long_trigger_stage"]=stage
-         diag["long_trigger_score_label"]="Indice de progression non calibré"
-         diag.update({"volume_level":level,"poc_frozen":bool(setup),"setup_stage":stage,"sweep_time":setup.get("sweep_time") if setup else None,"reentry_time":setup.get("reentry_time") if setup else None,"above_poc_time":setup.get("above_poc_time") if setup else None,"retest_time":setup.get("retest_time") if setup else None,"confirmation_time":setup.get("confirmation_time") if setup else None,
+        diag["long_trigger_score_pct"]=long_stage_scores.get(stage,15)
+        diag["long_trigger_stage"]=stage
+        diag["long_trigger_score_label"]="Indice de progression non calibré"
+        diag.update({"volume_level":level,"poc_frozen":bool(setup),"setup_stage":stage,"sweep_time":setup.get("sweep_time") if setup else None,"reentry_time":setup.get("reentry_time") if setup else None,"above_poc_time":setup.get("above_poc_time") if setup else None,"retest_time":setup.get("retest_time") if setup else None,"confirmation_time":setup.get("confirmation_time") if setup else None,
           "low_sweep_reclaim":bool(setup),"sweep_low":setup.get("sweep_low") if setup else None,
           "poc_crossed":stage in ("ABOVE_POC","POC_RETEST","CONFIRMED"),
           "poc_retested":stage in ("POC_RETEST","CONFIRMED"),"confirmation":stage=="CONFIRMED",
