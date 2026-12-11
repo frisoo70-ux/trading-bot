@@ -25,6 +25,24 @@ def find_recent_sweep_reentry(candles, range_low, tolerance):
                 return sweep,reclaim
     return None
 
+def find_recent_validated_range(range_history, symbol, eval_ms, max_age_bars=12):
+    """Return the freshest previously validated range still eligible for a sweep/reclaim."""
+    max_age_ms=int(max_age_bars)*300000
+    candidates=[]
+    for item in range_history or []:
+        if item.get("symbol")!=str(symbol) or not item.get("validated",False):
+            continue
+        if item.get("status") not in ("ACTIVE","RECENT"):
+            continue
+        high=n(item.get("high")); low=n(item.get("low")); poc=n(item.get("poc"))
+        seen=int(n(item.get("last_seen_eval",item.get("end",0))))
+        age=int(eval_ms)-seen
+        if age<0 or age>max_age_ms or high<=low or not (low<=poc<=high):
+            continue
+        candidates.append((seen,item))
+    return max(candidates,key=lambda x:x[0])[1] if candidates else None
+
+
 def detect_range_breakout_candidate(candles, range_high, range_low, buffer_pct=0.001):
     """Return a strict bullish breakout candidate; observation only, never an order."""
     if candles is None or len(candles)<4 or range_high<=range_low:
@@ -362,8 +380,43 @@ class RangeManipulationPaper:
                                "note":"Strict bullish close above defended range; no position opened"})
                 self.trace_decision(s,symbol,shadow)
                 diag["shadow_breakout_candidate"]=shadow
-            self.close_active_range(s,symbol);s.setdefault("setup_by_symbol",{}).pop(symbol,None)
-            diag["status"]="NO_SETUP";diag["rejection_reasons"]=quality_reasons;s["diagnostics"][symbol]=diag;self.save();return
+            # A temporary downside break must not erase a recently validated range:
+            # it may be the liquidity sweep that the manipulation setup is designed to trade.
+            retained=find_recent_validated_range(s.setdefault("range_history",[]),symbol,int(float(key)))
+            recent_sequence=pd.concat([recent,rows.iloc[-1:]],axis=0).reset_index(drop=True)
+            sweep_reentry=find_recent_sweep_reentry(recent_sequence,n(retained.get("low")) if retained else 0.0,cluster_tol) if retained else None
+            if retained and sweep_reentry:
+                sweep_candle,reclaim_candle=sweep_reentry
+                retained_id=retained.get("id")
+                retained["status"]="ACTIVE"
+                s.setdefault("active_range_by_symbol",{})[symbol]=retained_id
+                setup={"stage":"MANIPULATION","range_high":n(retained.get("high")),
+                       "range_low":n(retained.get("low")),"poc":n(retained.get("poc")),
+                       "sweep_low":n(sweep_candle.get("low")),"sweep_time":str(sweep_candle.get("time")),
+                       "reentry_time":str(reclaim_candle.get("time")),"created_at":key,
+                       "range_id":retained_id,"range_source":"RETAINED_VALIDATED_RANGE"}
+                s.setdefault("setup_by_symbol",{})[symbol]=setup
+                diag.update({"range_high":setup["range_high"],"range_low":setup["range_low"],
+                    "volume_level":setup["poc"],"poc_frozen":True,"status":"WAIT",
+                    "long_trigger_score_pct":35,"long_trigger_stage":"MANIPULATION",
+                    "setup_stage":"MANIPULATION","low_sweep_reclaim":True,
+                    "sweep_low":setup["sweep_low"],"sweep_time":setup["sweep_time"],
+                    "reentry_time":setup["reentry_time"],"range_source":"RETAINED_VALIDATED_RANGE",
+                    "rejection_reasons":["WAITING_FOR_CLOSE_ABOVE_POC"]})
+                self.trace_decision(s,symbol,{"time":key,"event":"RETAINED_RANGE_SWEEP_RECLAIM",
+                    "stage":"MANIPULATION","status":"WAIT","range_id":retained_id,
+                    "range":{"high":setup["range_high"],"low":setup["range_low"]},
+                    "poc":setup["poc"],"sweep_low":setup["sweep_low"],
+                    "sweep_time":setup["sweep_time"],"reentry_time":setup["reentry_time"]})
+                s["diagnostics"][symbol]=diag;self.save();return
+            self.close_active_range(s,symbol)
+            diag["status"]="NO_SETUP";diag["rejection_reasons"]=quality_reasons
+            if retained:
+                diag["retained_range_watch"]={"id":retained.get("id"),"high":n(retained.get("high")),
+                    "low":n(retained.get("low")),"poc":n(retained.get("poc")),
+                    "expires_in_bars":max(0,12-int((int(float(key))-int(n(retained.get("last_seen_eval",0))))/300000))}
+                diag["long_trigger_stage"]="WAITING_FOR_SWEEP_RECLAIM"
+            s["diagnostics"][symbol]=diag;self.save();return
         self.record_range(s,symbol,base,hi,lo,key)
         # Promote repeatedly overlapping validated windows into a structural zone
         # for setup detection (not just chart drawing). Require multiple samples
