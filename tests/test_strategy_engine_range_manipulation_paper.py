@@ -1,7 +1,7 @@
 import tempfile, unittest
 from pathlib import Path
 import pandas as pd
-from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry, count_distinct_boundary_rejections, detect_range_breakout_candidate, detect_true_consolidation_range
+from strategy_engine_range_manipulation_paper import RangeManipulationPaper, find_recent_sweep_reentry, count_distinct_boundary_rejections, detect_range_breakout_candidate, detect_true_consolidation_range, find_recent_validated_range
 
 def execution(symbol, side, notional, reference):
     assert side == "BUY" or side == "SELL"
@@ -96,6 +96,22 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertIsNotNone(diag)
         self.assertIn("status",diag)
         self.tmp.cleanup()
+
+    def test_recent_validated_range_remains_eligible_for_sweep_reclaim(self):
+        history=[{"id":"SOL:range","symbol":"SOL","status":"RECENT","validated":True,
+                  "high":59.4,"low":57.2,"poc":58.1,"last_seen_eval":10_000_000}]
+        found=find_recent_validated_range(history,"SOL",10_000_000+6*300000)
+        self.assertIsNotNone(found)
+        self.assertEqual(found["id"],"SOL:range")
+
+    def test_expired_or_unvalidated_range_is_not_reused(self):
+        history=[
+            {"id":"old","symbol":"SOL","status":"RECENT","validated":True,
+             "high":59.4,"low":57.2,"poc":58.1,"last_seen_eval":1_000_000},
+            {"id":"unvalidated","symbol":"SOL","status":"RECENT","validated":False,
+             "high":59.4,"low":57.2,"poc":58.1,"last_seen_eval":10_000_000},
+        ]
+        self.assertIsNone(find_recent_validated_range(history,"SOL",10_000_000))
 
     def test_detects_sweep_that_reclaims_on_a_later_candle(self):
         rows=pd.DataFrame([
