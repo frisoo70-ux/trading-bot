@@ -187,6 +187,22 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertIn("range",trace[-1])
         self.tmp.cleanup()
 
+    def test_range_history_starts_new_episode_after_60_candles_even_if_levels_overlap(self):
+        e=self.make_engine();s=e.load()
+        first=pd.DataFrame([{"time":i*300000,"high":103.0,"low":99.0} for i in range(20)])
+        e.record_range(s,"SOL",first,103.0,99.0,20*300000)
+        old_id=s["range_history"][0]["id"]
+        # Same price envelope, but more than 60 candles after the original episode began.
+        later_start=61*300000
+        later=pd.DataFrame([{"time":later_start+i*300000,"high":103.0,"low":99.0} for i in range(20)])
+        e.record_range(s,"SOL",later,103.0,99.0,later_start+20*300000)
+        self.assertEqual(len(s["range_history"]),2)
+        self.assertEqual(s["range_history"][0]["id"],old_id)
+        self.assertEqual(s["range_history"][0]["status"],"RECENT")
+        self.assertEqual(s["range_history"][1]["status"],"ACTIVE")
+        self.assertNotEqual(s["range_history"][1]["id"],old_id)
+        self.tmp.cleanup()
+
     def test_range_history_coalesces_overlapping_windows_and_starts_new_on_break(self):
         e=self.make_engine();s=e.load()
         first=pd.DataFrame([{"time":i*300000,"high":103.0,"low":99.0} for i in range(20)])
