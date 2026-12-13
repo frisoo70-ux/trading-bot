@@ -9,6 +9,11 @@ VERSION="range_manipulation_v4_multiscale_reentry"
 ADAPTIVE_RANGE_MIN=12
 ADAPTIVE_RANGE_MAX=60
 ADAPTIVE_RANGE_REFERENCE=36
+# A structural range episode may be consolidated for at most 60 five-minute candles.
+# Older rectangles remain in chart history, but cannot be stretched into a multi-day range.
+RANGE_EPISODE_MAX_BARS=60
+RANGE_MERGE_GAP_BARS=12
+RANGE_HISTORY_RETENTION_MS=48*60*60*1000
 def n(x,d=0.0):
     try: v=float(x); return v if math.isfinite(v) else d
     except Exception: return d
@@ -218,7 +223,9 @@ class RangeManipulationPaper:
         # Consolidate nearby, overlapping accumulation windows for chart history only.
         current_id=active.get(symbol)
         current=next((x for x in history if x.get("id")==current_id),None) if current_id else None
-        retention_ms=48*60*60*1000
+        retention_ms=RANGE_HISTORY_RETENTION_MS
+        max_episode_ms=RANGE_EPISODE_MAX_BARS*300000
+        max_merge_gap_ms=RANGE_MERGE_GAP_BARS*300000
         candidates=[x for x in history if x.get("symbol")==symbol
                     and x.get("status") in ("ACTIVE","RECENT")
                     and 0 <= eval_ms-int(n(x.get("last_seen_eval",x.get("end",0)))) <= retention_ms]
@@ -227,13 +234,17 @@ class RangeManipulationPaper:
         chosen=None
         for item in candidates:
             previous_eval=int(n(item.get("last_seen_eval")))
+            episode_start=int(n(item.get("start",previous_eval)))
             previous_high=n(item.get("high")); previous_low=n(item.get("low"))
             overlap=max(0.0,min(previous_high,hi)-max(previous_low,lo))
             denominator=max(1e-12,min(previous_high-previous_low,hi-lo))
             overlap_ratio=overlap/denominator
             gap=eval_ms-previous_eval
-            # Keep one structural zone across up to 48h when price envelopes overlap.
-            if 0<=gap<=retention_ms and overlap_ratio>=0.35:
+            episode_age=eval_ms-episode_start
+            # Consolidate only nearby windows in the same bounded episode.
+            # Do not let repeated detections refresh a range indefinitely.
+            if (0<=gap<=max_merge_gap_ms and 0<=episode_age<=max_episode_ms
+                    and overlap_ratio>=0.35):
                 chosen=item
                 break
         if chosen:
