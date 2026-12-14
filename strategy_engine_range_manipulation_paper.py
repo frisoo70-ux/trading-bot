@@ -14,6 +14,41 @@ ADAPTIVE_RANGE_REFERENCE=36
 RANGE_EPISODE_MAX_BARS=60
 RANGE_MERGE_GAP_BARS=12
 RANGE_HISTORY_RETENTION_MS=48*60*60*1000
+
+def consolidate_chart_ranges(ranges, max_duration_seconds=60*5*60, max_gap_seconds=12*5*60):
+    """Bound chart rectangles and merge only temporally adjacent overlapping episodes."""
+    bounded=[]
+    for raw in sorted((dict(x) for x in (ranges or [])), key=lambda x: x.get("start", 0)):
+        try:
+            start=float(raw["start"]); end=float(raw["end"])
+            high=float(raw["high"]); low=float(raw["low"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if end < start or high <= low:
+            continue
+        raw["end"]=min(end, start+max_duration_seconds)
+        raw["start"]=start
+        raw["high"]=high
+        raw["low"]=low
+        match=None
+        for existing in bounded:
+            gap=raw["start"]-existing["end"]
+            overlap=max(0.0,min(existing["high"],raw["high"])-max(existing["low"],raw["low"]))
+            ratio=overlap/max(min(existing["high"]-existing["low"],raw["high"]-raw["low"]),1e-12)
+            combined_end=max(existing["end"],raw["end"])
+            if (0 <= gap <= max_gap_seconds and ratio >= 0.35
+                    and combined_end-existing["start"] <= max_duration_seconds):
+                match=existing
+                break
+        if match is None:
+            bounded.append(raw)
+        else:
+            match["high"]=max(match["high"],raw["high"])
+            match["low"]=min(match["low"],raw["low"])
+            match["end"]=max(match["end"],raw["end"])
+            match["samples"]=int(match.get("samples",1))+int(raw.get("samples",1))
+    return bounded
+
 def n(x,d=0.0):
     try: v=float(x); return v if math.isfinite(v) else d
     except Exception: return d
