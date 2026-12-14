@@ -32,7 +32,7 @@ def consolidate_chart_ranges(ranges, max_duration_seconds=60*5*60, max_gap_secon
         raw["low"]=low
         match=None
         for existing in bounded:
-            gap=raw["start"]-existing["end"]
+            gap=max(0.0,raw["start"]-existing["end"])
             overlap=max(0.0,min(existing["high"],raw["high"])-max(existing["low"],raw["low"]))
             ratio=overlap/max(min(existing["high"]-existing["low"],raw["high"]-raw["low"]),1e-12)
             combined_end=max(existing["end"],raw["end"])
