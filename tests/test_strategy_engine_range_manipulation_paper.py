@@ -192,14 +192,14 @@ class RangeManipPaperTests(unittest.TestCase):
         from strategy_engine_range_manipulation_paper import consolidate_chart_ranges
         ranges=[
             {"start":0,"end":200*300,"high":103.0,"low":99.0,"samples":5},
-            {"start":100*300,"end":160*300,"high":103.1,"low":99.1,"samples":2},
-            {"start":200*300,"end":260*300,"high":103.0,"low":99.0,"samples":3},
+            {"start":20*300,"end":50*300,"high":103.1,"low":99.1,"samples":2},
+            {"start":80*300,"end":260*300,"high":103.0,"low":99.0,"samples":3},
         ]
         result=consolidate_chart_ranges(ranges)
         self.assertEqual(len(result),2)
         self.assertEqual(result[0]["end"],60*300)
         self.assertEqual(result[0]["samples"],7)
-        self.assertEqual(result[1]["start"],200*300)
+        self.assertEqual(result[1]["start"],80*300)
         self.assertLessEqual(result[1]["end"]-result[1]["start"],60*300)
 
     def test_range_history_starts_new_episode_after_60_candles_even_if_levels_overlap(self):
