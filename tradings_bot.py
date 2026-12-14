@@ -3147,7 +3147,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 add_event(diagnostics.get(field),diagnostics.get("sweep_low") if field=="sweep_time" else diagnostics.get("volume_level"),label,color)
             # Borne chaque rectangle à 60 bougies 5m; ne fusionne que les
             # épisodes proches dans le temps ET qui se chevauchent en prix.
-            ranges=consolidate_chart_ranges(ranges)
+            ranges=consolidate_chart_ranges(ranges)  # durée et fusion bornées dans le temps
             # One structural range = one structural POC.
             # First merge overlapping rectangles, then keep only the freshest
             # validated POC that belongs to each resulting rectangle. Historical
