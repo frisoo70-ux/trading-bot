@@ -14,7 +14,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from strategy_engine_v2 import evaluate_strategy_candidates
-from strategy_engine_range_manipulation_paper import RangeManipulationPaper
+from strategy_engine_range_manipulation_paper import RangeManipulationPaper, consolidate_chart_ranges
 from paper_state_guard import should_restore_paper_state, should_upload_paper_state
 
 # ============================================================
@@ -3145,25 +3145,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 except (TypeError,ValueError): pass
             for label,field,color in (("SWEEP","sweep_time","#ef4444"),("RECLAIM / POC","above_poc_time","#06b6d4"),("RETEST","retest_time","#f59e0b"),("CONFIRM","confirmation_time","#22c55e")):
                 add_event(diagnostics.get(field),diagnostics.get("sweep_low") if field=="sweep_time" else diagnostics.get("volume_level"),label,color)
-            # Collapse overlapping range rectangles into one structural zone.
-            merged=[]
-            for item in sorted(ranges,key=lambda x:x["start"]):
-                match=None
-                for existing in merged:
-                    overlap=max(0.0,min(existing["high"],item["high"])-max(existing["low"],item["low"]))
-                    ratio=overlap/max(min(existing["high"]-existing["low"],item["high"]-item["low"]),1e-12)
-                    if ratio>=0.35:
-                        match=existing
-                        break
-                if match is None:
-                    merged.append(dict(item))
-                else:
-                    match["high"]=max(match["high"],item["high"])
-                    match["low"]=min(match["low"],item["low"])
-                    match["start"]=min(match["start"],item["start"])
-                    match["end"]=max(match["end"],item["end"])
-                    match["samples"]=int(match.get("samples",1))+int(item.get("samples",1))
-            ranges=merged
+            # Borne chaque rectangle à 60 bougies 5m; ne fusionne que les
+            # épisodes proches dans le temps ET qui se chevauchent en prix.
+            ranges=consolidate_chart_ranges(ranges)
             # One structural range = one structural POC.
             # First merge overlapping rectangles, then keep only the freshest
             # validated POC that belongs to each resulting rectangle. Historical
