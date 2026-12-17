@@ -404,9 +404,11 @@ class RangeManipulationPaper:
         upper_touches=upper_defended_touches; lower_touches=lower_defended_touches
         quality={"normalized_close_drift":drift_pct_range,"mean_candle_overlap":overlap_mean,"upper_boundary_touches":upper_touches,"lower_boundary_touches":lower_touches,"base_candles":len(base),"quality_pass":False,"pivot_cluster_tolerance":cluster_tol}
         diag["range_quality"]=quality
+        diag["range_filter_audit"]={"thresholds":{"max_normalized_close_drift":0.40,"min_mean_candle_overlap":0.35,"min_boundary_rejections":2,"min_range_width_pct":0.15,"max_range_width_pct":5.0},"measurements":{"normalized_close_drift":drift_pct_range,"mean_candle_overlap":overlap_mean,"upper_boundary_rejections":upper_touches,"lower_boundary_rejections":lower_touches,"range_width_pct":width*100},"failed_checks":[],"note":"Audit only: thresholds unchanged; use replay/outcomes before changing entry filters."}
         if drift_pct_range>0.40:quality_reasons.append("RANGE_DIRECTIONAL_DRIFT_TOO_HIGH")
         if overlap_mean<0.35:quality_reasons.append("RANGE_CANDLE_OVERLAP_TOO_LOW")
         quality["quality_pass"]=not quality_reasons;diag["range_quality_reasons"]=quality_reasons
+        diag["range_filter_audit"]["failed_checks"]=list(quality_reasons)
         retained=find_recent_validated_range(s.setdefault("range_history",[]),symbol,int(float(key))) if quality_reasons else None
         existing_setup=s.setdefault("setup_by_symbol",{}).get(symbol)
         if retained and existing_setup and existing_setup.get("range_id")==retained.get("id"):
@@ -433,7 +435,8 @@ class RangeManipulationPaper:
                 if shadow:
                     shadow.update({"time":key,"event":"SHADOW_RANGE_BREAKOUT_CANDIDATE","stage":"BREAKOUT_SHADOW",
                                    "status":"OBSERVE_ONLY","symbol":symbol,
-                                   "note":"Strict bullish close above defended range; no position opened"})
+                                   "note":"Strict bullish close above defended range; no position opened",
+                                   "observe_only_reason":"Breakout alone is not the configured sweep/reclaim + POC cross + retest + bullish confirmation sequence."})
                     self.trace_decision(s,symbol,shadow)
                     diag["shadow_breakout_candidate"]=shadow
                 # A temporary downside break must not erase a recently validated range:
@@ -472,6 +475,9 @@ class RangeManipulationPaper:
                         "low":n(retained.get("low")),"poc":n(retained.get("poc")),
                         "expires_in_bars":max(0,12-int((int(float(key))-int(n(retained.get("last_seen_eval",0))))/300000))}
                     diag["long_trigger_stage"]="WAITING_FOR_SWEEP_RECLAIM"
+                    diag["long_trigger_score_pct"]=15
+                    diag["long_trigger_score_label"]="Indice de progression non calibré"
+                    diag["long_trigger_score_note"]="Range validé surveillé; aucun sweep/reclaim confirmé pour le moment."
                 s["diagnostics"][symbol]=diag;self.save();return
         self.record_range(s,symbol,base,hi,lo,key)
         # Promote repeatedly overlapping validated windows into a structural zone
