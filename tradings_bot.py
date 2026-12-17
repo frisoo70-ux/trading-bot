@@ -2797,16 +2797,19 @@ function rangeDrawOverlay(){
  (rangeOverlayState.pocs||[]).forEach(p=>{
   const y=yAt(p.price);if(y==null)return;
   let x=xAt(p.time);
+  const pocColor=p.active?'#38bdf8':'#f59e0b';
+  const pocTextColor=p.active?'#38bdf8':'#fbbf24';
+  const pocTitle=p.active?'POC actif · range suivi pour entrée potentielle · '+String(p.active_stage||''):'POC historique · non retenu pour une entrée';
   if(p.kind==='DETECTED_RANGE'){
    const matching=rangeRects.filter(r=>Number(p.price)<=Number(r.range.high)&&Number(p.price)>=Number(r.range.low));
    if(matching.length){
     const zone=matching[matching.length-1];x=zone.right;
-    els.push('<line x1="'+Math.max(0,zone.left)+'" y1="'+y+'" x2="'+Math.min(w,zone.right)+'" y2="'+y+'" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="6 3"/><circle cx="'+x+'" cy="'+y+'" r="7" fill="#f59e0b" stroke="#fef3c7" stroke-width="2"><title>POC '+String(p.price)+'</title></circle><text x="'+Math.max(2,x-34)+'" y="'+(y-10)+'" fill="#fbbf24" font-size="12" font-weight="bold" stroke="#0b1220" stroke-width="3" paint-order="stroke">POC</text>');
+    els.push('<line x1="'+Math.max(0,zone.left)+'" y1="'+y+'" x2="'+Math.min(w,zone.right)+'" y2="'+y+'" stroke="'+pocColor+'" stroke-width="2.5" stroke-dasharray="6 3"/><circle cx="'+x+'" cy="'+y+'" r="7" fill="'+pocColor+'" stroke="#e0f2fe" stroke-width="2"><title>'+pocTitle+' · POC '+String(p.price)+'</title></circle><text x="'+Math.max(2,x-34)+'" y="'+(y-10)+'" fill="'+pocTextColor+'" font-size="12" font-weight="bold" stroke="#0b1220" stroke-width="3" paint-order="stroke">POC</text>');
     return;
    }
   }
   if(x==null)return;
-  els.push('<line x1="'+Math.max(0,x-18)+'" y1="'+y+'" x2="'+Math.min(w,x+18)+'" y2="'+y+'" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 2"/><circle cx="'+x+'" cy="'+y+'" r="7" fill="#f59e0b" stroke="#fef3c7" stroke-width="2"><title>POC '+String(p.price)+'</title></circle>');
+  els.push('<line x1="'+Math.max(0,x-18)+'" y1="'+y+'" x2="'+Math.min(w,x+18)+'" y2="'+y+'" stroke="'+pocColor+'" stroke-width="2.5" stroke-dasharray="4 2"/><circle cx="'+x+'" cy="'+y+'" r="7" fill="'+pocColor+'" stroke="#e0f2fe" stroke-width="2"><title>'+pocTitle+' · POC '+String(p.price)+'</title></circle>');
  });
  const sig=rangeOverlayState.longSignal;
  if(sig&&rangeChartCandles.length){
@@ -3153,6 +3156,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # validated POC that belongs to each resulting rectangle. Historical
             # entry-audit POCs are intentionally excluded from this layer.
             unique_pocs=[]
+            long_stage=str(diagnostics.get("long_trigger_stage") or diagnostics.get("setup_stage") or "NO_VALID_RANGE")
+            retained_watch=diagnostics.get("retained_range_watch") or {}
+            active_entry_stages={"WAITING_FOR_SWEEP_RECLAIM","MANIPULATION","ABOVE_POC","POC_RETEST","CONFIRMED"}
+            active_poc_price=diagnostics.get("volume_level")
+            active_range_high=diagnostics.get("range_high")
+            active_range_low=diagnostics.get("range_low")
+            if long_stage=="WAITING_FOR_SWEEP_RECLAIM":
+                active_poc_price=retained_watch.get("poc",active_poc_price)
+                active_range_high=retained_watch.get("high",active_range_high)
+                active_range_low=retained_watch.get("low",active_range_low)
+            active_poc_enabled=long_stage in active_entry_stages and active_poc_price is not None
+            try:
+                active_poc_price=float(active_poc_price) if active_poc_enabled else None
+                active_range_high=float(active_range_high) if active_range_high is not None else None
+                active_range_low=float(active_range_low) if active_range_low is not None else None
+            except (TypeError,ValueError):
+                active_poc_enabled=False
+                active_poc_price=None
             for zone in ranges:
                 candidates=[
                     item for item in pocs
@@ -3161,10 +3182,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 ]
                 if candidates:
                     chosen=max(candidates,key=lambda item:item["time"])
+                    price=float(chosen["price"])
+                    price_match=(active_poc_enabled and abs(price-active_poc_price)<=max(abs(active_poc_price)*1e-6,1e-9))
+                    range_match=(active_range_high is None or active_range_low is None or
+                        (zone["low"]<=active_range_high and zone["high"]>=active_range_low))
                     unique_pocs.append({
                         "time": chosen["time"],
-                        "price": chosen["price"],
+                        "price": price,
                         "kind": "DETECTED_RANGE",
+                        "active": bool(price_match and range_match),
+                        "active_stage": long_stage if price_match and range_match else None,
                     })
             pocs=unique_pocs
             ranges.sort(key=lambda item: item["start"])
@@ -3182,8 +3209,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "pocs": pocs,
                 "long_signal": {
                     "score_pct": max(0, min(100, int(float(diagnostics.get("long_trigger_score_pct", 0) or 0)))),
-                    "stage": str(diagnostics.get("long_trigger_stage") or diagnostics.get("setup_stage") or "NO_VALID_RANGE"),
+                    "stage": long_stage,
                     "label": str(diagnostics.get("long_trigger_score_label") or "Indice de progression non calibré"),
+                    "active_poc_price": active_poc_price if active_poc_enabled else None,
+                    "active_range_high": active_range_high if active_poc_enabled else None,
+                    "active_range_low": active_range_low if active_poc_enabled else None,
+                    "active_poc": bool(active_poc_enabled),
                     "last_candle": diagnostics.get("last_candle"),
                 },
                 "exits": exits,
