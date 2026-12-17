@@ -262,6 +262,25 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertEqual(e.load()["trades"][-1]["exit_price"],95)
         self.tmp.cleanup()
 
+    def test_snapshot_profit_factor_is_json_safe_without_losses(self):
+        e=self.make_engine()
+        s=e.load()
+        s["trades"]=[{"net_pnl":1.5}]
+        snapshot=e.snapshot()
+        self.assertIsNone(snapshot["profit_factor"])
+        import json
+        encoded=json.dumps(snapshot,allow_nan=False)
+        self.assertIn('"profit_factor": null',encoded)
+        self.tmp.cleanup()
+
+    def test_snapshot_profit_factor_is_zero_without_wins_or_losses(self):
+        e=self.make_engine()
+        snapshot=e.snapshot()
+        self.assertEqual(snapshot["profit_factor"],0.0)
+        import json
+        json.dumps(snapshot,allow_nan=False)
+        self.tmp.cleanup()
+
     def test_long_stop(self):
         e=self.make_engine();s=e.load()
         s["positions"]=[{"symbol":"BTC","side":"LONG","entry_price":100,"qty":1,"notional":100,"entry_fee":0,"fee_rate":0,"stop":95,"target":105,"current_price":100}]
