@@ -90,6 +90,22 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertIn("candle",trace[-1])
         self.tmp.cleanup()
 
+    def test_retained_range_watch_has_nonzero_progress_score(self):
+        e=self.make_engine()
+        s=e.load()
+        s["range_history"]=[{"id":"XRP:retained","symbol":"XRP","status":"RECENT","validated":True,"high":103.0,"low":99.0,"poc":101.0,"last_seen_eval":25}]
+        rows=[]
+        for i in range(20):
+            close=100+i*0.10
+            rows.append({"time":i,"open":close,"high":close+0.8,"low":close-0.8,"close":close,"volume":10})
+        rows.extend([{"time":i,"open":102,"high":103,"low":101,"close":102,"volume":10} for i in range(20,26)])
+        e.process_symbol("XRP",pd.DataFrame(rows),102,25,execution)
+        diag=e.load()["diagnostics"]["XRP"]
+        self.assertEqual(diag["long_trigger_stage"],"WAITING_FOR_SWEEP_RECLAIM")
+        self.assertEqual(diag["long_trigger_score_pct"],15)
+        self.assertEqual(diag["retained_range_watch"]["poc"],101.0)
+        self.tmp.cleanup()
+
     def test_diagnostic_records_no_setup_reasons(self):
         e=self.make_engine()
         df=self.frame(100)
