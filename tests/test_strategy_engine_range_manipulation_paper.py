@@ -81,6 +81,8 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertIsNotNone(diag)
         self.assertFalse(diag["range_quality"]["quality_pass"])
         self.assertIn("RANGE_DIRECTIONAL_DRIFT_TOO_HIGH",diag["range_quality_reasons"])
+        self.assertIn("RANGE_DIRECTIONAL_DRIFT_TOO_HIGH",diag["range_filter_audit"]["failed_checks"])
+        self.assertGreater(diag["range_filter_audit"]["measurements"]["normalized_close_drift"],0.40)
         self.assertEqual(diag["status"],"NO_SETUP")
         trace=e.load()["decision_trace_by_symbol"]["XRP"]
         self.assertEqual(trace[-1]["event"],"RANGE_REJECTED")
