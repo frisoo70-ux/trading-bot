@@ -405,9 +405,10 @@ class RangeManipulationPaper:
             diag["long_trigger_stage"]="RANGE_CANDIDATE"
             diag["long_trigger_score_pct"]=0
             diag["long_trigger_score_label"]="Zone candidate · surveillance uniquement"
-        diag["long_trigger_score_pct"]=0
-        diag["long_trigger_score_label"]="Indice de progression non calibré"
-        diag["long_trigger_stage"]="NO_VALID_RANGE"
+        if not candidate_quality["valid"]:
+            diag["long_trigger_score_pct"]=0
+            diag["long_trigger_score_label"]="Indice de progression non calibré"
+            diag["long_trigger_stage"]="NO_VALID_RANGE"
         if shadow_range.get("valid"):
             shadow_range_event = {"time":key,"event":"SHADOW_TRUE_RANGE_CANDIDATE","stage":"RANGE_OBSERVATION",
                 "status":"OBSERVE_ONLY","symbol":symbol,"range":{"high":shadow_range["high"],"low":shadow_range["low"]},
