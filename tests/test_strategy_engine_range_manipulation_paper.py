@@ -281,6 +281,20 @@ class RangeManipPaperTests(unittest.TestCase):
         json.dumps(snapshot,allow_nan=False)
         self.tmp.cleanup()
 
+    def test_candidate_range_accepts_early_observation_without_authorizing_entry(self):
+        from strategy_engine_range_manipulation_paper import assess_range_candidate
+        result=assess_range_candidate({"width_pct":2.9371,"inside_close_ratio":1.0,"upper_rejections":1,"lower_rejections":2,"normalized_drift":0.7171,"alternating_swings":1,"upper_zone_visits":1,"lower_zone_visits":1})
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["rejection_reasons"],[])
+        self.tmp.cleanup()
+
+    def test_candidate_range_rejects_missing_boundary_reaction(self):
+        from strategy_engine_range_manipulation_paper import assess_range_candidate
+        result=assess_range_candidate({"width_pct":2.0,"inside_close_ratio":0.95,"upper_rejections":0,"lower_rejections":2,"normalized_drift":0.2,"alternating_swings":2,"upper_zone_visits":1,"lower_zone_visits":2})
+        self.assertFalse(result["valid"])
+        self.assertIn("UPPER_BOUNDARY_NOT_TOUCHED",result["rejection_reasons"])
+        self.tmp.cleanup()
+
     def test_long_stop(self):
         e=self.make_engine();s=e.load()
         s["positions"]=[{"symbol":"BTC","side":"LONG","entry_price":100,"qty":1,"notional":100,"entry_fee":0,"fee_rate":0,"stop":95,"target":105,"current_price":100}]
