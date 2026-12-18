@@ -116,6 +116,23 @@ def count_distinct_boundary_rejections(candles, level, tolerance, side, min_sepa
                 candidates.append(i)
     return len(candidates)
 
+def assess_range_candidate(metrics):
+    """Early observation tier; never validates or authorizes an entry."""
+    if not isinstance(metrics, dict):
+        return {"valid": False, "rejection_reasons": ["MISSING_RANGE_METRICS"]}
+    checks = {
+        "RANGE_WIDTH_OUTSIDE_LIMITS": 0.15 <= n(metrics.get("width_pct")) <= 5.0,
+        "INSUFFICIENT_INSIDE_CLOSES": n(metrics.get("inside_close_ratio")) >= 0.85,
+        "UPPER_BOUNDARY_NOT_TOUCHED": int(n(metrics.get("upper_rejections"))) >= 1,
+        "LOWER_BOUNDARY_NOT_TOUCHED": int(n(metrics.get("lower_rejections"))) >= 1,
+        "CANDIDATE_DRIFT_TOO_HIGH": n(metrics.get("normalized_drift"), 1.0) <= 0.85,
+        "INSUFFICIENT_RANGE_ROTATION": int(n(metrics.get("alternating_swings"))) >= 1 and int(n(metrics.get("upper_zone_visits"))) >= 1 and int(n(metrics.get("lower_zone_visits"))) >= 1,
+    }
+    reasons = [reason for reason, passed in checks.items() if not passed]
+    return {"valid": not reasons, "rejection_reasons": reasons,
+            "thresholds": {"min_width_pct": 0.15, "max_width_pct": 5.0, "min_inside_close_ratio": 0.85,
+                           "min_rejections_each_boundary": 1, "max_normalized_drift": 0.85, "min_alternating_swings": 1}}
+
 def detect_true_consolidation_range(candles):
     """Strict structural range detector for shadow observation; never creates trades."""
     rejected = []
@@ -371,6 +388,23 @@ class RangeManipulationPaper:
         width=(hi-lo)/max((hi+lo)/2,1e-12) if hi>lo>0 else 0.0
         diag={"symbol":symbol,"range_high":hi,"range_low":lo,"range_pct":width*100,"status":"WAIT","last_candle":key,"rejection_reasons":[],"adaptive_range":{"candles":adaptive_len,"min":ADAPTIVE_RANGE_MIN,"max":ADAPTIVE_RANGE_MAX,"reference":ADAPTIVE_RANGE_REFERENCE,"short_volatility_pct":short_vol*100,"baseline_volatility_pct":baseline_vol*100,"volatility_ratio":vol_ratio},"range_detection":{"method":"5-candle swing pivots + at least 2 distinct upper/lower rejection events","cluster_tolerance":cluster_tol,"upper_pivot_cluster":upper_cluster,"lower_pivot_cluster":lower_cluster,"upper_pivot_count":len(upper_cluster),"lower_pivot_count":len(lower_cluster),"upper_defended_touches":upper_defended_touches,"lower_defended_touches":lower_defended_touches,"min_distinct_rejections_per_boundary":2,"rejection_event_min_separation_candles":4,"lookback_mode":"extended_adaptive_up_to_60"}}
         diag["shadow_true_range"] = shadow_range
+        candidate_quality = assess_range_candidate(shadow_range)
+        if candidate_quality["valid"]:
+            candidate_high=n(shadow_range.get("high")); candidate_low=n(shadow_range.get("low"))
+            candidate_bins=24; candidate_step=(candidate_high-candidate_low)/candidate_bins
+            candidate_vp=[0.0]*candidate_bins
+            for _, candidate_row in base.iterrows():
+                typical=(n(candidate_row.high)+n(candidate_row.low)+n(candidate_row.close))/3
+                if candidate_low <= typical <= candidate_high and candidate_step>0:
+                    ix=max(0,min(candidate_bins-1,int((typical-candidate_low)/candidate_step)))
+                    candidate_vp[ix]+=n(candidate_row.volume)
+            candidate_poc=(candidate_low+(candidate_vp.index(max(candidate_vp))+0.5)*candidate_step if candidate_step>0 and any(candidate_vp) else (candidate_high+candidate_low)/2)
+            diag["range_candidate"]={"status":"OBSERVE_ONLY","high":candidate_high,"low":candidate_low,
+                "poc":float(candidate_poc),"width_pct":n(shadow_range.get("width_pct")),
+                "quality":candidate_quality,"note":"Zone candidate à surveiller; aucune validation d'entrée."}
+            diag["long_trigger_stage"]="RANGE_CANDIDATE"
+            diag["long_trigger_score_pct"]=0
+            diag["long_trigger_score_label"]="Zone candidate · surveillance uniquement"
         diag["long_trigger_score_pct"]=0
         diag["long_trigger_score_label"]="Indice de progression non calibré"
         diag["long_trigger_stage"]="NO_VALID_RANGE"
