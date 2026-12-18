@@ -3097,9 +3097,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 except (TypeError, ValueError):
                     pass
             candidate = diagnostics.get("range_candidate") or {}
-            if candidate.get("status") == "OBSERVE_ONLY" and diag_time is not None:
+            candidate_time = diag_time or (chart_time_ms(candles[-1].get("time")) if candles else None)
+            if candidate.get("status") == "OBSERVE_ONLY" and candidate_time is not None:
                 try:
-                    pocs.append({"time": diag_time // 1000, "price": float(candidate["poc"]),
+                    pocs.append({"time": candidate_time // 1000, "price": float(candidate["poc"]),
                                  "kind": "CANDIDATE_RANGE", "active": False})
                 except (KeyError, TypeError, ValueError):
                     pass
