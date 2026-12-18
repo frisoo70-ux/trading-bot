@@ -292,7 +292,6 @@ class RangeManipPaperTests(unittest.TestCase):
         result=assess_range_candidate({"width_pct":2.0,"inside_close_ratio":0.95,"upper_rejections":0,"lower_rejections":2,"normalized_drift":0.2,"alternating_swings":2,"upper_zone_visits":1,"lower_zone_visits":2})
         self.assertFalse(result["valid"])
         self.assertIn("UPPER_BOUNDARY_NOT_TOUCHED",result["rejection_reasons"])
-        self.tmp.cleanup()
 
     def test_long_stop(self):
         e=self.make_engine();s=e.load()
