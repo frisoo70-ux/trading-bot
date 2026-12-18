@@ -2797,9 +2797,10 @@ function rangeDrawOverlay(){
  (rangeOverlayState.pocs||[]).forEach(p=>{
   const y=yAt(p.price);if(y==null)return;
   let x=xAt(p.time);
-  const pocColor=p.active?'#38bdf8':'#f59e0b';
-  const pocTextColor=p.active?'#38bdf8':'#fbbf24';
-  const pocTitle=p.active?'POC actif · range suivi pour entrée potentielle · '+String(p.active_stage||''):'POC historique · non retenu pour une entrée';
+  const candidate=p.kind==='CANDIDATE_RANGE';
+  const pocColor=p.active?'#38bdf8':(candidate?'#facc15':'#f59e0b');
+  const pocTextColor=p.active?'#38bdf8':(candidate?'#fde047':'#fbbf24');
+  const pocTitle=p.active?'POC actif · range confirmé suivi pour entrée potentielle · '+String(p.active_stage||''):(candidate?'POC candidat · zone en surveillance uniquement, aucun achat autorisé':'POC historique · non retenu pour une entrée');
   if(p.kind==='DETECTED_RANGE'){
    const matching=rangeRects.filter(r=>Number(p.price)<=Number(r.range.high)&&Number(p.price)>=Number(r.range.low));
    if(matching.length){
@@ -2818,7 +2819,8 @@ function rangeDrawOverlay(){
    const pct=Math.max(0,Math.min(100,Number(sig.score_pct)||0)),bw=116,bh=30;
    const bx=Math.min(Math.max(4,x0+14),Math.max(4,w-bw-4)),by=Math.max(8,Math.min(h-bh-8,y0-bh/2));
    const fill=pct>=80?'#166534':pct>=50?'#854d0e':'#334155',stroke=pct>=80?'#4ade80':pct>=50?'#fbbf24':'#94a3b8';
-   els.push('<rect x="'+bx+'" y="'+by+'" width="'+bw+'" height="'+bh+'" rx="7" fill="'+fill+'" fill-opacity=".96" stroke="'+stroke+'" stroke-width="1.5"><title>Indice de progression non calibré · étape '+String(sig.stage||'')+'</title></rect><text x="'+(bx+bw/2)+'" y="'+(by+20)+'" text-anchor="middle" fill="#fff" font-size="13" font-weight="bold">LONG '+pct+'%</text>');
+   const signalText=sig.stage==='RANGE_CANDIDATE'?'SURVEILLANCE':'LONG '+pct+'%';
+   els.push('<rect x="'+bx+'" y="'+by+'" width="'+bw+'" height="'+bh+'" rx="7" fill="'+fill+'" fill-opacity=".96" stroke="'+stroke+'" stroke-width="1.5"><title>'+String(sig.label||'Indice de progression non calibré')+' · étape '+String(sig.stage||'')+'</title></rect><text x="'+(bx+bw/2)+'" y="'+(by+20)+'" text-anchor="middle" fill="#fff" font-size="13" font-weight="bold">'+signalText+'</text>');
   }
  }
  (rangeOverlayState.exits||[]).forEach(p=>{
@@ -3093,6 +3095,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 try:
                     pocs.append({"time": diag_time // 1000, "price": float(diag_poc), "kind": "DETECTED_RANGE"})
                 except (TypeError, ValueError):
+                    pass
+            candidate = diagnostics.get("range_candidate") or {}
+            if candidate.get("status") == "OBSERVE_ONLY" and diag_time is not None:
+                try:
+                    pocs.append({"time": diag_time // 1000, "price": float(candidate["poc"]),
+                                 "kind": "CANDIDATE_RANGE", "active": False})
+                except (KeyError, TypeError, ValueError):
                     pass
 
             def add_range_and_entry(record):
