@@ -286,7 +286,6 @@ class RangeManipPaperTests(unittest.TestCase):
         result=assess_range_candidate({"width_pct":2.9371,"inside_close_ratio":1.0,"upper_rejections":1,"lower_rejections":2,"normalized_drift":0.7171,"alternating_swings":1,"upper_zone_visits":1,"lower_zone_visits":1})
         self.assertTrue(result["valid"])
         self.assertEqual(result["rejection_reasons"],[])
-        self.tmp.cleanup()
 
     def test_candidate_range_rejects_missing_boundary_reaction(self):
         from strategy_engine_range_manipulation_paper import assess_range_candidate
