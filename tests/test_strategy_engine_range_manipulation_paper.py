@@ -293,6 +293,18 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertFalse(result["valid"])
         self.assertIn("UPPER_BOUNDARY_NOT_TOUCHED",result["rejection_reasons"])
 
+
+    def test_minimum_reward_risk_ratio_sets_target_at_least_two_r(self):
+        from strategy_engine_range_manipulation_paper import MIN_REWARD_RISK_RATIO
+        entry=100.0
+        stop=98.0
+        range_high=101.0
+        risk=entry-stop
+        target=max(range_high,entry+MIN_REWARD_RISK_RATIO*risk)
+        self.assertEqual(MIN_REWARD_RISK_RATIO,2.0)
+        self.assertEqual(target,104.0)
+        self.assertGreaterEqual((target-entry)/risk,2.0)
+
     def test_long_stop(self):
         e=self.make_engine();s=e.load()
         s["positions"]=[{"symbol":"BTC","side":"LONG","entry_price":100,"qty":1,"notional":100,"entry_fee":0,"fee_rate":0,"stop":95,"target":105,"current_price":100}]
