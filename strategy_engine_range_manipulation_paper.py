@@ -14,6 +14,7 @@ ADAPTIVE_RANGE_REFERENCE=36
 RANGE_EPISODE_MAX_BARS=60
 RANGE_MERGE_GAP_BARS=12
 RANGE_HISTORY_RETENTION_MS=48*60*60*1000
+MIN_REWARD_RISK_RATIO=2.0
 
 def consolidate_chart_ranges(ranges, max_duration_seconds=60*5*60, max_gap_seconds=12*5*60):
     """Bound chart rectangles and merge only temporally adjacent overlapping episodes."""
@@ -679,8 +680,8 @@ class RangeManipulationPaper:
             diag["status"]="SKIP_RISK";diag["risk_pct"]=risk/entryref*100 if entryref else None;diag["rejection_reasons"]=["INVALID_OR_OVER_2_5_PERCENT_RISK"]
             self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"RISK_GATE","status":diag["status"],"entry_reference":entryref,"stop":stop,"risk_pct":diag["risk_pct"],"rejection_reasons":list(diag["rejection_reasons"])})
             self.save();return
-        target=hi;reward=target-entryref
-        if reward<=0 or reward/risk<1.0 or target<=entryref:
+        target=max(hi,entryref+MIN_REWARD_RISK_RATIO*risk);reward=target-entryref
+        if reward<=0 or reward/risk<MIN_REWARD_RISK_RATIO or target<=entryref:
             diag["status"]="SKIP_LOW_RR";diag["risk_pct"]=risk/entryref*100;diag["target_rr"]=reward/risk if risk else None;diag["rejection_reasons"]=["TARGET_OR_RR_INVALID"]
             self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"REWARD_RISK_GATE","status":diag["status"],"entry_reference":entryref,"stop":stop,"target":target,"risk_pct":diag["risk_pct"],"target_rr":diag["target_rr"],"rejection_reasons":list(diag["rejection_reasons"])})
             self.save();return
