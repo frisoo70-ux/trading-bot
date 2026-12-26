@@ -2,18 +2,20 @@
 """Isolated historical replay for Legacy PAPER. Never submits exchange orders."""
 import json
 import os
+import sys
 import time
 from datetime import datetime, timezone
 
 import pandas as pd
 import requests
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tradings_bot as bot
 
 BASE = "https://api.hyperliquid.xyz/info"
 SYMBOLS = ["SOL", "XRP", "kSHIB", "HYPE", "ZEC"]
 INTERVAL = "15m"
-LOOKBACK_DAYS = max(1, min(30, int(os.environ.get("REPLAY_LOOKBACK_DAYS", "30"))))
+LOOKBACK_DAYS = max(1, min(30, int(os.environ.get("REPLAY_LOOKBACK_DAYS") or "30")))
 NOTIONAL = 100.0
 FEE_RATE = 0.00045
 SLIPPAGE_RATE = 0.00020
