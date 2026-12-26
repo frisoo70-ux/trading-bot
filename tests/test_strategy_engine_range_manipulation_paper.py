@@ -305,6 +305,26 @@ class RangeManipPaperTests(unittest.TestCase):
         self.assertEqual(target,104.0)
         self.assertGreaterEqual((target-entry)/risk,2.0)
 
+    def test_minimum_two_r_is_recalculated_after_worse_execution_fill(self):
+        from strategy_engine_range_manipulation_paper import enforce_minimum_reward_risk_target
+        stop=98.0
+        reference_entry=100.0
+        prefill_target=enforce_minimum_reward_risk_target(reference_entry,stop,101.0)
+        executed_fill=101.0
+        final_target=enforce_minimum_reward_risk_target(executed_fill,stop,prefill_target)
+        self.assertEqual(prefill_target,104.0)
+        self.assertEqual(final_target,107.0)
+        self.assertGreaterEqual((final_target-executed_fill)/(executed_fill-stop),2.0)
+
+    def test_minimum_two_r_never_lowers_existing_target(self):
+        from strategy_engine_range_manipulation_paper import enforce_minimum_reward_risk_target
+        target=enforce_minimum_reward_risk_target(100.0,98.0,110.0)
+        self.assertEqual(target,110.0)
+
+    def test_minimum_two_r_rejects_invalid_executed_stop(self):
+        from strategy_engine_range_manipulation_paper import enforce_minimum_reward_risk_target
+        self.assertIsNone(enforce_minimum_reward_risk_target(98.0,98.0,104.0))
+
     def test_long_stop(self):
         e=self.make_engine();s=e.load()
         s["positions"]=[{"symbol":"BTC","side":"LONG","entry_price":100,"qty":1,"notional":100,"entry_fee":0,"fee_rate":0,"stop":95,"target":105,"current_price":100}]
