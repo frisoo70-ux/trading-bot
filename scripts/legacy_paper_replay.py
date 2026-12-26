@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Isolated historical replay for Legacy PAPER. Never submits exchange orders."""
 import json
+import os
 import time
 from datetime import datetime, timezone
 
@@ -12,7 +13,7 @@ import tradings_bot as bot
 BASE = "https://api.hyperliquid.xyz/info"
 SYMBOLS = ["SOL", "XRP", "kSHIB", "HYPE", "ZEC"]
 INTERVAL = "15m"
-LOOKBACK_DAYS = 30
+LOOKBACK_DAYS = max(1, min(30, int(os.environ.get("REPLAY_LOOKBACK_DAYS", "30"))))
 NOTIONAL = 100.0
 FEE_RATE = 0.00045
 SLIPPAGE_RATE = 0.00020
