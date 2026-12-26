@@ -107,7 +107,7 @@ def main():
             frame = indexed[symbol].loc[:timestamp].reset_index(drop=True)
             if len(frame) < 80:
                 continue
-            signal_df = frame.iloc[:-1].copy() if len(frame) > 1 else frame.copy()
+            signal_df = frame.copy()
             ok, score, details = bot.buy_signal(signal_df)
             if not ok:
                 continue
