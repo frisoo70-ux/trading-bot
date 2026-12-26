@@ -54,6 +54,14 @@ def n(x,d=0.0):
     try: v=float(x); return v if math.isfinite(v) else d
     except Exception: return d
 
+def enforce_minimum_reward_risk_target(entry_price, stop_price, proposed_target, min_rr=MIN_REWARD_RISK_RATIO):
+    """Raise (never lower) the target so the executed-price gross RR meets the minimum."""
+    entry=n(entry_price); stop=n(stop_price); proposed=n(proposed_target)
+    risk=entry-stop
+    if risk <= 0 or entry <= 0:
+        return None
+    return max(proposed, entry+float(min_rr)*risk)
+
 def find_recent_sweep_reentry(candles, range_low, tolerance):
     """Return (sweep candle, first later reclaim candle), or None."""
     for i in range(max(0,len(candles)-6),len(candles)-1):
@@ -689,13 +697,27 @@ class RangeManipulationPaper:
             diag["status"]="SKIP_CAPACITY";diag["rejection_reasons"]=["POSITION_OR_EXPOSURE_LIMIT"]
             self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"CAPACITY_GATE","status":diag["status"],"open_positions":len(s["positions"]),"exposure":sum(p["notional"] for p in s["positions"]),"rejection_reasons":list(diag["rejection_reasons"])})
             self.save();return
-        ex=execution(symbol,"BUY",self.size,entryref) or {};fill=n(ex.get("fill_price"),entryref);fee=n(ex.get("fee_rate"),0.00045);qty=self.size/fill
+        ex=execution(symbol,"BUY",self.size,entryref) or {};fill=n(ex.get("fill_price"),entryref);fee=n(ex.get("fee_rate"),0.00045)
+        # Recalculate after the actual simulated fill: slippage can worsen the true RR.
+        executed_target=enforce_minimum_reward_risk_target(fill,stop,target)
+        executed_risk=fill-stop
+        if executed_target is None or executed_risk<=0:
+            diag["status"]="SKIP_EXECUTION_RISK";diag["rejection_reasons"]=["INVALID_RISK_AFTER_EXECUTION"]
+            self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"EXECUTION_RISK_GATE","status":diag["status"],"entry_reference":entryref,"fill_price":fill,"stop":stop,"rejection_reasons":list(diag["rejection_reasons"])})
+            self.save();return
+        executed_rr=(executed_target-fill)/executed_risk
+        if executed_rr+1e-9<MIN_REWARD_RISK_RATIO:
+            diag["status"]="SKIP_EXECUTION_RR";diag["rejection_reasons"]=["MINIMUM_RR_NOT_MET_AFTER_EXECUTION"]
+            self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"EXECUTION_RR_GATE","status":diag["status"],"fill_price":fill,"stop":stop,"target":executed_target,"target_rr":executed_rr,"rejection_reasons":list(diag["rejection_reasons"])})
+            self.save();return
+        qty=self.size/fill
+        audit["execution"]={"fill_price":fill,"stop":stop,"target":executed_target,"target_rr":executed_rr,"target_raised_after_fill":executed_target>target}
         p={"symbol":symbol,"side":"LONG","entry_price":fill,"entry_reference":entryref,"qty":qty,"notional":self.size,
-          "entry_fee":qty*fill*fee,"fee_rate":fee,"stop":stop,"target":target,"manipulation_low":manipulation_low,
-          "manipulation_high":manipulation_high,"target_basis":"OPPOSITE_RANGE_EXTREME","current_price":price,
+          "entry_fee":qty*fill*fee,"fee_rate":fee,"stop":stop,"target":executed_target,"manipulation_low":manipulation_low,
+          "manipulation_high":manipulation_high,"target_basis":"MINIMUM_2R_AFTER_EXECUTION","current_price":price,
           "entry_time":datetime.now().isoformat(),"entry_candle_time":key,"exit_reason":None,"entry_audit":audit}
         s["positions"].append(p);setups.pop(symbol,None);diag["status"]="OPEN";diag["side"]="LONG"
-        self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_OPENED","stage":"ENTRY_EXECUTION","status":"OPEN","side":"LONG","entry_price":fill,"stop":stop,"target":target,"target_rr":reward/risk if risk else None})
+        self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_OPENED","stage":"ENTRY_EXECUTION","status":"OPEN","side":"LONG","entry_price":fill,"stop":stop,"target":executed_target,"target_rr":executed_rr,"target_raised_after_fill":executed_target>target})
         self.save()
     def close(self,p,reference,reason,execution,exit_candle_time=None):
         s=self.load(); ex=execution(p["symbol"],"SELL",p["notional"],reference) or {}
