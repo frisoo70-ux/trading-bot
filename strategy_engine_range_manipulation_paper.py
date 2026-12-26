@@ -701,8 +701,8 @@ class RangeManipulationPaper:
         # Recalculate after the actual simulated fill: slippage can worsen the true RR.
         executed_target=enforce_minimum_reward_risk_target(fill,stop,target)
         executed_risk=fill-stop
-        if executed_target is None or executed_risk<=0:
-            diag["status"]="SKIP_EXECUTION_RISK";diag["rejection_reasons"]=["INVALID_RISK_AFTER_EXECUTION"]
+        if executed_target is None or executed_risk<=0 or executed_risk/fill>0.025:
+            diag["status"]="SKIP_EXECUTION_RISK";diag["risk_pct_after_fill"]=executed_risk/fill*100 if fill>0 else None;diag["rejection_reasons"]=["INVALID_OR_OVER_2_5_PERCENT_RISK_AFTER_EXECUTION"]
             self.trace_decision(s,symbol,{"time":key,"event":"ENTRY_REJECTED","stage":"EXECUTION_RISK_GATE","status":diag["status"],"entry_reference":entryref,"fill_price":fill,"stop":stop,"rejection_reasons":list(diag["rejection_reasons"])})
             self.save();return
         executed_rr=(executed_target-fill)/executed_risk
