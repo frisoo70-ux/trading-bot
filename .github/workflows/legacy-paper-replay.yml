@@ -1,6 +1,11 @@
 name: Legacy PAPER Historical Replay
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/legacy_paper_replay.py"
+      - ".github/workflows/legacy-paper-replay.yml"
   workflow_dispatch:
     inputs:
       lookback_days:
