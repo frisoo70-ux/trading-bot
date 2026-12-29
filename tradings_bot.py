@@ -16,6 +16,7 @@ from urllib.parse import urlparse, parse_qs
 from strategy_engine_v2 import evaluate_strategy_candidates
 from strategy_engine_range_manipulation_paper import RangeManipulationPaper, consolidate_chart_ranges
 from paper_state_guard import should_restore_paper_state, should_upload_paper_state
+from legacy_mode_scoring import selected_mode_score_bonus
 
 # ============================================================
 # BOT MULTI-COINS V3
@@ -5747,16 +5748,16 @@ def buy_signal(df):
         + (trend_score / 8.0) * 2.0
     )
 
-    if mode_b_ok:
-        score += 2.0
-    if mode_c_ok:
-        score += 2.0
-    if mode_d_ok:
-        score += 1.5
-    if mode_e_ok:
-        score += 2.5 + min(volume_ratio, 5.0) + min(body_ratio * 2, 2.0)
-    if mode_f_ok:
-        score += 1.0 + mode_f_score + min(mode_f_filter_details.get("confirmation_count", 0) * 0.35, 2.5)
+    # Un seul bonus est appliqué : celui du mode effectivement sélectionné.
+    # Évite qu'un signal B/F soit artificiellement surpondéré par les critères E
+    # ou par plusieurs modes simultanément valides.
+    score += selected_mode_score_bonus(
+        signal_mode=signal_mode,
+        volume_ratio=volume_ratio,
+        body_ratio=body_ratio,
+        mode_f_score=mode_f_score,
+        mode_f_confirmation_count=mode_f_filter_details.get("confirmation_count", 0),
+    )
 
     ok = mode_l_ok or mode_a_ok or mode_b_ok or mode_c_ok or mode_d_ok or mode_e_ok or mode_f_ok
 
